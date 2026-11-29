@@ -12,7 +12,9 @@ Add the MCP server to your agent, for Claude:
 claude mcp add -s user excalidraw -- node ~/.config/herdr-app/mods/excalidraw/mcp/server.mjs
 ```
 
-It runs over stdio (no network port) and has seven tools: `open_canvas`, `read_canvas`, `draw`, `update_shape`, `delete_shapes`, `clear_canvas`, and `export_png`, which saves the drawing as a PNG (plain strokes, through `rsvg-convert` from `brew install librsvg`) for a merge request.
+It runs over stdio (no network port) and has eight tools: `open_canvas`, `read_canvas`, `draw`, `update_shape`, `delete_shapes`, `clear_canvas`, `set_view`, which moves what you see (fit shapes or the whole drawing, center on a point, zoom in or out, pan), and `export_png`, which saves the drawing as a PNG (plain strokes, through `rsvg-convert` from `brew install librsvg`) for a merge request.
+
+The canvas and the agent share the view through two hidden files next to the drawing: `.<name>.excalidraw.view.json`, what the canvas shows (`read_canvas` reports it, and `draw` says when a shape lands out of it), and `.<name>.excalidraw.view-request.json`, where `set_view` asks it to look.
 
 The canvas follows excalidraw.com: the style panel (stroke, background and fill, stroke width and style, sloppiness, edges, arrow type sharp, curved or elbow, arrowheads at either end, font family, size and alignment, opacity, layers, align and distribute, group), arrows that bind to shapes and whose points you drag (the middle of a segment adds a bend), labels on shapes and arrows, several-point lines by clicking, Shift to snap angles, Alt-drag to copy. The MCP's `draw` and `update_shape` take the same styles, and `read_canvas` names the ones you changed.
 

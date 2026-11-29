@@ -7,12 +7,14 @@ import { execFile } from "node:child_process";
 import { blankDocument, draw, update, remove, clear, summarize, changes } from "./scene.mjs";
 import { projectOf, drawingPath } from "./where.mjs";
 import { toSvg } from "./svg.mjs";
+import { viewFiles, planView, boundsOf, outside, describeView } from "./view.mjs";
 
 const INSTRUCTIONS = `A live Excalidraw canvas in Herdr, beside this terminal. open_canvas first: it shows the drawing next to you and the person sees every change as you make it. A named drawing is kept in ~/.herdr/drawings/<project>/, the project being this repository (its worktrees share it) or the current folder.
 Coordinates are pixels, x to the right and y down. Shapes default to 160x80; leave about 80px between shapes and lay them out on a grid.
 Give shapes short readable ids ("api", "db") so arrows can join them with from/to; an arrow follows its shapes when they move.
 Every option of excalidraw.com's style panel is there: fillStyle, strokeWidth, strokeStyle, roughness, opacity, edges, arrowType (elbow for right-angled arrows), startArrowhead and endArrowhead (a two-way arrow has both), fontFamily, fontSize, textAlign; points bends an arrow or line.
-The person draws too and their edits are saved to the same file: read_canvas gives the whole drawing and what the person changed since you last read or drew (added, removed, moved, resized, relabeled, recolored, rewired). Call it before changing a drawing the person may have touched, and when they say they changed something.`;
+The person draws too and their edits are saved to the same file: read_canvas gives the whole drawing and what the person changed since you last read or drew (added, removed, moved, resized, relabeled, recolored, rewired). Call it before changing a drawing the person may have touched, and when they say they changed something.
+set_view moves what the person sees: fit shapes (or "all"), center on a point, zoom in or out, pan. read_canvas says what is in view; draw tells you when what you drew is out of it.`;
 
 let current = null;
 let seen = [];
@@ -80,6 +82,17 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] } },
   { name: "clear_canvas", description: "Delete everything on the canvas (undo in the canvas brings it back).",
     inputSchema: { type: "object", properties: {} } },
+  { name: "set_view", description: "Move what the person sees of the canvas: fit some shapes or the whole drawing, center on a point, zoom in or out, pan. Answers the part of the drawing now in view (x, y, width, height in canvas coordinates, and zoom).",
+    inputSchema: { type: "object", properties: {
+      fit: { anyOf: [{ type: "string", enum: ["all"] }, { type: "array", items: { type: "string" } }],
+        description: "\"all\" or shape ids: center them and zoom so they fit (at most 100%, or at zoom if given)" },
+      x: { type: "number", description: "Center the view on this canvas x" },
+      y: { type: "number", description: "Center the view on this canvas y" },
+      zoom: { type: "number", description: "Zoom level: 1 is 100%, 0.5 zooms out to 50%, 2 in to 200% (0.1 to 30)" },
+      zoomBy: { type: "number", description: "Zoom relative to now: 2 zooms in twice, 0.5 out by half" },
+      panX: { type: "number", description: "Move the view right by this many canvas pixels (negative: left)" },
+      panY: { type: "number", description: "Move the view down by this many canvas pixels (negative: up)" },
+    } } },
   { name: "export_png", description: "Save the open drawing as a PNG (plain strokes, not hand-drawn) next to its .excalidraw file, or at `path`. Answers the PNG's path: Read it to look at it, attach it to a merge request.",
     inputSchema: { type: "object", properties: {
       path: { type: "string", description: "Where to write the PNG (absolute, or relative to the working directory); default: the drawing's path with .png" },
@@ -146,6 +159,22 @@ async function exportPng({ path: p, scale = 2 } = {}) {
   return `Saved ${out} (and ${svg})`;
 }
 
+async function readView() {
+  try { return JSON.parse(await fs.readFile(viewFiles(current).state, "utf8")); } catch { return null; }
+}
+
+async function setView(args) {
+  if (!current) throw new Error("open_canvas first");
+  const req = { seq: Date.now(), at: Date.now(), ...planView(await readView(), args, (await readDoc(current)).elements ?? []) };
+  await writeDoc(viewFiles(current).request, req);
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const v = await readView();
+    if (v?.applied === req.seq) return JSON.stringify({ inView: describeView(v) });
+  }
+  return "Asked the canvas to move, but it hasn't answered: is the drawing open in Herdr? (open_canvas)";
+}
+
 async function change(fn) {
   if (!current) throw new Error("open_canvas first");
   const doc = await readDoc(current);
@@ -163,12 +192,19 @@ async function call(name, args = {}) {
     const shapes = await look();
     const since = changes(seen, shapes);
     seen = shapes;
-    return JSON.stringify({ shapes, changedByThePersonSinceYourLastLook: since ?? "nothing" });
+    const view = await readView();
+    return JSON.stringify({ shapes, changedByThePersonSinceYourLastLook: since ?? "nothing", ...(view ? { inView: describeView(view) } : {}) });
   }
-  if (name === "draw") { const r = await change((els) => draw(els, args.shapes ?? [])); return `Drew ${r.created.join(", ")}`; }
+  if (name === "draw") {
+    const r = await change((els) => draw(els, args.shapes ?? []));
+    const view = await readView();
+    const away = r.created.filter((id) => { try { return outside(view, boundsOf(r.elements, [id])); } catch { return false; } });
+    return `Drew ${r.created.join(", ")}${away.length ? `. Out of the person's view: ${away.join(", ")} (set_view fit to show them)` : ""}`;
+  }
   if (name === "update_shape") { const { id, ...patch } = args; await change((els) => update(els, id, patch)); return `Updated ${id}`; }
   if (name === "delete_shapes") { await change((els) => remove(els, args.ids ?? [])); return `Deleted ${(args.ids ?? []).join(", ")}`; }
   if (name === "clear_canvas") { await change((els) => clear(els)); return "Cleared"; }
+  if (name === "set_view") return setView(args);
   if (name === "export_png") return exportPng(args);
   throw new Error(`unknown tool ${name}`);
 }

@@ -5087,9 +5087,14 @@ var Excalidraw = class extends View {
     this.dirty = false;
     this.saveError = null;
     this.lastText = null;
+    this.viewApplied = null;
+    this.viewKey = null;
+    this.viewPendingKey = null;
     const gen = ++this.watchGen;
     cx.spawn(async (cx2) => {
-      if (await this.load(cx2)) await this.watch(cx2, gen);
+      if (!await this.load(cx2)) return;
+      await this.checkViewRequest(cx2, true);
+      await this.watch(cx2, gen);
     });
     cx.notify();
   }
@@ -5315,6 +5320,7 @@ var Excalidraw = class extends View {
         return;
       }
       if (this.closed || gen !== this.watchGen) return;
+      if (changed.some((p2) => samePath(p2, this.viewFiles().request))) await this.checkViewRequest(cx);
       if (!changed.some((p2) => samePath(p2, this.file))) continue;
       const text = await readTextFile(this.file).catch(() => null);
       if (text != null && text !== this.lastText) await this.applyExternal(text, cx);
@@ -5344,6 +5350,63 @@ var Excalidraw = class extends View {
     await this.writeImages();
     this.rebuild(cx);
   }
+  // ---- the view, shared with the agent -----------------------------------------------
+  /** Hidden files next to the drawing: what the canvas shows (it writes it) and where the agent's set_view asks it to look. */
+  viewFiles() {
+    const dir = dirname(this.file), base = basename(this.file);
+    return { state: `${dir}/.${base}.view.json`, request: `${dir}/.${base}.view-request.json` };
+  }
+  /** The part of the drawing in view, in canvas coordinates. */
+  viewState() {
+    const s = this.scale();
+    return { x: -this.scrollX, y: -this.scrollY, width: (this.size?.width ?? 800) / s, height: (this.size?.height ?? 600) / s, zoom: this.vz };
+  }
+  viewKeyNow() {
+    return [this.scrollX, this.scrollY, this.vz, this.size?.width ?? 0, this.size?.height ?? 0, this.herdrZoom()].map((n) => Math.round(n * 100)).join(",");
+  }
+  async writeView() {
+    this.viewKey = this.viewKeyNow();
+    try {
+      const file = this.viewFiles().state;
+      const before = await readTextFile(file).catch(() => null);
+      await writeTextFile2(file, JSON.stringify({ ...this.viewState(), applied: this.viewApplied }) + "\n", before);
+    } catch (e4) {
+      console.log(`excalidraw: view: ${e4?.message ?? e4}`);
+    }
+  }
+  /** Applies the agent's latest set_view; on opening, only one made in the last seconds (asked before the canvas was up). */
+  async checkViewRequest(cx, opening = false) {
+    const text = await readTextFile(this.viewFiles().request).catch(() => null);
+    let req = null;
+    try {
+      req = text ? JSON.parse(text) : null;
+    } catch {
+    }
+    if (!req || req.seq === this.viewApplied) return opening ? this.writeView() : void 0;
+    this.viewApplied = req.seq;
+    if (opening && !(Date.now() - (req.at ?? 0) < 15e3)) return this.writeView();
+    for (let i = 0; !this.size && i < 40; i++) await cx.sleep(50);
+    this.applyView(req, cx);
+    await this.writeView();
+  }
+  applyView(req, cx) {
+    const w3 = (this.size?.width ?? 800) / this.herdrZoom();
+    const h2 = (this.size?.height ?? 600) / this.herdrZoom();
+    let center, vz;
+    if (Array.isArray(req.fit)) {
+      const [x1, y1, x2, y22] = req.fit.map(Number);
+      vz = req.zoom ?? Math.min(1, (w3 - 80) / Math.max(x2 - x1, 1), (h2 - 120) / Math.max(y22 - y1, 1));
+      center = [(x1 + x2) / 2, (y1 + y22) / 2];
+    } else {
+      center = req.center;
+      vz = req.zoom ?? this.vz;
+    }
+    if (!Array.isArray(center) || !center.every(Number.isFinite) || !Number.isFinite(vz)) return;
+    this.vz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, vz));
+    this.scrollX = w3 / this.vz / 2 - center[0];
+    this.scrollY = h2 / this.vz / 2 - center[1];
+    this.rebuild(cx);
+  }
   /** Image files live in the drawing as data URLs; Herdr draws images from files under its home. */
   async writeImages() {
     const entries = Object.entries(this.doc.files ?? {}).filter(([id]) => !this.imageFiles.has(id));
@@ -5371,6 +5434,20 @@ var Excalidraw = class extends View {
     globalThis.__runDueTimers();
     if (this.status !== "ready") return;
     if (this.herdrZoom() !== this.builtZ) this.rebuild(cx);
+    if (this.size && !this.viewWriting) {
+      const key = this.viewKeyNow();
+      if (key === this.viewKey) this.viewPendingKey = null;
+      else if (key !== this.viewPendingKey) {
+        this.viewPendingKey = key;
+        this.viewAt = Date.now() + 300;
+      } else if (Date.now() >= this.viewAt) {
+        this.viewWriting = true;
+        cx.spawn(async () => {
+          await this.writeView();
+          this.viewWriting = false;
+        });
+      }
+    }
     if (this.dirty && !this.saving && Date.now() >= this.saveAt && !this.pointer && !this.editing) {
       cx.spawn(async (cx2) => this.save(cx2));
     }
