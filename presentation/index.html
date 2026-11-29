@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using Herdr to manage agents</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+  Using Herdr to manage agents.
+  ← → (or Space, or a click on the right half) move; N shows the speaker notes (French);
+  P opens the presenter window, kept in step with this one; T starts or pauses the clock;
+  O lists every slide; F is full screen. Cat GIFs load from cats/ (./fetch-cats.sh), else Giphy.
+*/
+:root {
+  color-scheme: light;
+  --paper: #f2f4ef;
+  --panel: #ffffff;
+  --ink: #16202a;
+  --muted: #5e6a78;
+  --line: #d6dbd2;
+  --working: #e39a17;
+  --blocked: #d2473f;
+  --done: #2e9a68;
+  --idle: #a7b0ba;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--paper); color: var(--ink); font-family: var(--display); overflow: hidden; }
+
+/* The stage is a 1600×900 slide, scaled to the window. */
+.viewport { position: fixed; inset: 0; display: grid; place-items: center; }
+.stage { position: relative; width: 1600px; height: 900px; flex: none; transform-origin: center; background: var(--paper); color: var(--ink); }
+.slide { position: absolute; inset: 0; padding: 84px 300px 72px 104px; display: none; flex-direction: column; }
+.slide.active { display: flex; animation: in 220ms ease-out; }
+@keyframes in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+.notes { display: none; }
+
+/* Type */
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 112px; line-height: 0.92; font-weight: 800; letter-spacing: -0.035em; }
+h2 { font-size: 68px; line-height: 1.02; font-weight: 800; letter-spacing: -0.025em; max-width: 21ch; }
+h3 { font-size: 30px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+p, li { font-size: 30px; line-height: 1.38; }
+.lede { font-size: 38px; line-height: 1.3; color: var(--muted); max-width: 30ch; }
+.small { font-size: 23px; line-height: 1.4; color: var(--muted); }
+code, kbd, .mono { font-family: var(--mono); font-size: 0.78em; }
+kbd { display: inline-block; padding: 2px 10px 3px; border: 1.5px solid var(--line); border-bottom-width: 3px; border-radius: 7px; background: var(--panel); color: var(--ink); white-space: nowrap; }
+ul { margin: 0; }
+:where(ul.plain) { list-style: none; padding: 0; }
+.gap-s { margin-top: 18px; } .gap { margin-top: 36px; } .gap-l { margin-top: 56px; }
+
+/* The agents rail: one entry per part of the talk, with Herdr's statuses. */
+.rail { position: absolute; top: 84px; right: 44px; width: 200px; z-index: 2; }
+.rail h4 { margin: 0 0 14px; font: 600 17px var(--display); color: var(--muted); letter-spacing: 0.01em; }
+.rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rail li { display: grid; grid-template-columns: 14px 1fr; align-items: center; gap: 10px; font-size: 19px; line-height: 1.2; color: var(--muted); }
+.rail li .state { grid-column: 2; font-size: 14px; color: var(--idle); margin-top: -6px; }
+.rail li.working { color: var(--ink); font-weight: 600; }
+.rail li.working .state { color: var(--working); }
+.rail li.done .state { color: var(--done); }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); display: inline-block; flex: none; }
+.dot.working, .rail li.working .dot { background: var(--working); box-shadow: 0 0 0 4px #e39a1733; }
+.dot.blocked { background: var(--blocked); }
+.dot.done, .rail li.done .dot { background: var(--done); }
+.count { position: absolute; right: 44px; bottom: 34px; font: 400 17px var(--mono); color: var(--muted); }
+
+/* A cat, shown as Herdr shows a peeked worker: a pane with its address and status. */
+.peek { margin: 0; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 14px 30px -18px #16202a55; display: flex; flex-direction: column; }
+.peek figcaption { display: flex; align-items: center; gap: 10px; padding: 9px 14px; font: 400 16px var(--mono); color: var(--muted); border-bottom: 1.5px solid var(--line); }
+.peek figcaption b { color: var(--ink); font-weight: 600; }
+.peek img { display: block; width: 100%; height: 100%; object-fit: cover; background: #e6e9e3; flex: 1; min-height: 0; }
+.peek.offline img { display: none; }
+.peek.offline::after { content: "cat offline: run ./fetch-cats.sh"; display: grid; place-items: center; flex: 1; font: 400 16px var(--mono); color: var(--muted); }
+
+/* Title */
+.title-grid { display: grid; grid-template-columns: 1fr 470px; gap: 48px; align-items: end; height: 100%; }
+.title-grid .peek { height: 400px; align-self: center; }
+.byline { font-size: 24px; color: var(--muted); }
+
+/* Two columns: text, cat */
+.split { display: grid; grid-template-columns: 1fr 420px; gap: 56px; align-items: start; }
+.split .peek { height: 330px; }
+
+/* A list of pains, each with a blocked dot */
+.pain li { padding-left: 34px; position: relative; margin-top: 18px; }
+.pain li::before { content: ""; position: absolute; left: 2px; top: 16px; width: 14px; height: 14px; border-radius: 50%; background: var(--blocked); }
+
+/* Herdr's model */
+.model { display: grid; grid-template-columns: 330px 1fr; gap: 28px; height: 500px; }
+.sidebar-mock { background: #1c242d; color: #dfe4ea; border-radius: 14px; padding: 22px; font-size: 20px; display: flex; flex-direction: column; gap: 10px; }
+.sidebar-mock .grp { color: #8d98a5; font-size: 15px; margin-top: 10px; }
+.sidebar-mock .row { display: flex; align-items: center; gap: 10px; }
+.sidebar-mock .row small { margin-left: auto; color: #8d98a5; font-size: 14px; }
+.sidebar-mock .space { padding: 6px 10px; border-radius: 8px; }
+.sidebar-mock .space.on { background: #2c3743; }
+.sidebar-mock .nested { padding-left: 26px; color: #b7c0ca; }
+.nest { display: grid; gap: 12px; align-content: start; }
+.nest .level { display: grid; grid-template-columns: 200px 1fr; gap: 20px; align-items: baseline; padding: 15px 24px; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; }
+.nest .level b { font-size: 30px; }
+.nest .level span { font-size: 26px; line-height: 1.3; color: var(--muted); }
+
+/* Statuses */
+.states { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px 40px; margin-top: 56px; }
+.state-card { display: grid; grid-template-columns: 28px 1fr; gap: 6px 16px; align-items: center; }
+.state-card .dot { width: 22px; height: 22px; }
+.state-card h3 { font-size: 44px; }
+.state-card p { grid-column: 2; font-size: 28px; color: var(--muted); }
+
+/* Before / after */
+.fixes { display: grid; grid-template-columns: max-content 40px max-content; gap: 22px 18px; margin-top: 48px; align-items: center; }
+.fixes .was { font-size: 30px; color: var(--muted); }
+.fixes i { font-style: normal; color: var(--muted); font-size: 26px; }
+.fixes .now { font-size: 30px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+.fixes .now .dot { width: 16px; height: 16px; }
+
+/* Demo slides: the moment to switch to Herdr */
+.slide.demo { background: var(--working); }
+.stage.on-demo .rail li, .stage.on-demo .rail h4, .stage.on-demo .count, .stage.on-demo .rail li .state { color: #2b2006; }
+.stage.on-demo .rail li.working { color: var(--ink); }
+.stage.on-demo .rail li.working .dot { background: var(--ink); box-shadow: none; }
+.stage.on-demo .rail li.done .dot { background: #1f6b47; }
+.demo-grid { display: grid; grid-template-columns: 1fr 380px; gap: 56px; height: 100%; }
+.demo-grid > div:first-child { display: flex; flex-direction: column; }
+.demo h2 { font-size: 96px; max-width: none; }
+.demo .what { font-size: 38px; font-weight: 600; margin-top: 10px; color: #2b2006; }
+.steps { counter-reset: step; list-style: none; padding: 0; margin: 36px 0 0; display: grid; gap: 16px; }
+.steps li { counter-increment: step; position: relative; padding-left: 52px; font-size: 30px; line-height: 1.32; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 4px; font: 600 24px var(--mono); }
+.fallback { margin-top: auto; font-size: 22px; color: #2b2006; }
+.demo .peek { height: 360px; border-color: #b97a0c; }
+.demo .peek.two { height: 280px; }
+.demo .peek + .peek { margin-top: 22px; height: 220px; }
+
+/* The workflow, a real sequence */
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 44px; }
+.flow div { padding: 16px 16px 18px; border-radius: 10px; background: var(--panel); border: 1.5px solid var(--line); font-size: 27px; line-height: 1.2; display: flex; flex-direction: column; gap: 8px; }
+.flow div small { font: 400 15px var(--mono); color: var(--muted); }
+.flow div.gate { border-color: var(--blocked); box-shadow: inset 0 -5px 0 var(--blocked); }
+.legend { display: flex; gap: 36px; margin-top: 24px; font-size: 22px; color: var(--muted); align-items: center; }
+.legend .swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; background: var(--blocked); margin-right: 8px; vertical-align: middle; }
+
+/* Rows: a short name, then what it means */
+.rows { display: grid; gap: 14px; margin-top: 44px; }
+.rows div { display: grid; grid-template-columns: 230px 1fr; gap: 18px; align-items: baseline; padding-bottom: 14px; border-bottom: 1.5px solid var(--line); }
+.rows b { font-size: 30px; font-weight: 600; }
+.rows span { font-size: 28px; color: var(--muted); }
+
+.patch { display: grid; grid-template-columns: 1fr 400px; gap: 56px; }
+.patch .peek { height: 340px; }
+
+/* Mods */
+.anatomy { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 44px; }
+.anatomy pre { margin: 0; font: 400 24px/1.6 var(--mono); background: #1c242d; color: #dfe4ea; border-radius: 12px; padding: 24px 28px; }
+.anatomy pre .c { color: #8d98a5; }
+.anatomy h3 { margin-bottom: 12px; font-size: 26px; }
+.built { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 200px; gap: 16px; margin-top: 40px; }
+.mod { padding: 20px 20px; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
+.mod header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.mod h3 { font-size: 28px; }
+.mod p { font-size: 23px; line-height: 1.35; color: var(--muted); }
+.mod kbd { font-size: 15px; }
+.built .peek { height: 100%; }
+
+.try pre { margin: 34px 0 0; font: 400 26px/1.6 var(--mono); background: #1c242d; color: #dfe4ea; border-radius: 12px; padding: 26px 32px; }
+.try pre .c { color: #8d98a5; }
+.links { display: flex; gap: 40px; margin-top: 28px; font: 400 24px var(--mono); }
+.links a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+
+/* Speaker notes drawer (N) */
+.drawer { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow: auto; background: #1c242d; color: #e8ecf0; padding: 18px 28px 24px; font: 400 19px/1.55 var(--display); display: none; z-index: 10; box-shadow: 0 -10px 30px #0004; }
+.drawer.open { display: block; }
+.drawer .meta { display: flex; gap: 24px; font: 400 14px var(--mono); color: #9aa6b2; margin-bottom: 10px; flex-wrap: wrap; }
+.drawer .meta .ahead { color: #6fd3a1; } .drawer .meta .behind { color: #ff8a80; }
+.drawer ul, .presenter-notes ul { margin: 0; padding-left: 1.2em; }
+.drawer li, .presenter-notes li { font-size: inherit; line-height: inherit; margin-bottom: 4px; }
+
+/* Overview (O) */
+.overview { position: fixed; inset: 0; background: #f2f4efee; z-index: 20; display: none; overflow: auto; padding: 40px 56px; }
+.overview.open { display: block; }
+.overview ol { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.overview button { width: 100%; text-align: left; font: 600 18px var(--display); color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; padding: 14px 16px; cursor: pointer; display: grid; gap: 4px; }
+.overview button small { font: 400 13px var(--mono); color: var(--muted); }
+.overview button.here { border-color: var(--working); box-shadow: inset 0 -4px 0 var(--working); }
+.overview button:focus-visible, .links a:focus-visible { outline: 3px solid var(--working); outline-offset: 3px; }
+
+/* Presenter window (P, or ?presenter) */
+body.presenter { background: #1c242d; color: #e8ecf0; }
+body.presenter .viewport { inset: 0 auto auto 0; width: 62vw; height: 62vw; max-height: 100vh; place-items: start; padding: 20px; }
+.presenter-panel { display: none; }
+body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16px; position: fixed; top: 0; right: 0; bottom: 0; width: 38vw; padding: 24px 28px; overflow: auto; }
+.presenter-panel .clock { font: 600 54px var(--mono); }
+.presenter-panel .meta { font: 400 15px var(--mono); color: #9aa6b2; display: flex; gap: 18px; flex-wrap: wrap; }
+.presenter-panel .meta .ahead { color: #6fd3a1; } .presenter-panel .meta .behind { color: #ff8a80; }
+.presenter-panel .next { font-size: 18px; color: #9aa6b2; }
+.presenter-panel .next b { color: #e8ecf0; }
+.presenter-notes { font: 400 23px/1.5 var(--display); }
+.presenter-panel .keys { margin-top: auto; font: 400 13px var(--mono); color: #7e8a97; }
+
+@media print {
+  body { overflow: visible; }
+  .viewport { position: static; display: block; }
+  .stage { transform: none !important; width: auto; height: auto; }
+  .slide { display: flex !important; position: relative; width: 1600px; height: 900px; page-break-after: always; animation: none; }
+  .drawer, .overview, .presenter-panel { display: none !important; }
+  @page { size: 1600px 900px; margin: 0; }
+}
+</style>
+</head>
+<body>
+<div class="viewport"><div class="stage" id="stage">
+
+<!-- ============================================================ WHY -->
+<section class="slide" data-section="Herdr" data-time="30" data-title="Using Herdr to manage agents">
+  <div class="title-grid">
+    <div>
+      <h1>Using Herdr to manage agents</h1>
+      <p class="byline gap-l">Florent Giraud</p>
+    </div>
+    <figure class="peek"><figcaption><span class="dot working"></span><b>t1</b> herding-cats</figcaption><img data-cat="a26x9e7W5GdFfX7XxB" alt="An old film clip titled Herding the cats"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Bonjour, je me présente</li>
+    <li>Le sujet : gérer plusieurs agents avec Herdr</li>
+    <li>Plan : Herdr, les worktrees, mes mods, un workflow, des démos</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Herdr" data-time="90" data-title="Herdr">
+  <h2>Herdr</h2>
+  <p class="lede gap-s">A desktop app for terminals and coding agents.</p>
+  <div class="model gap">
+    <div class="sidebar-mock" aria-label="Herdr's sidebar, drawn">
+      <div class="grp">Spaces</div>
+      <div class="row space on">herdr-mods</div>
+      <div class="row space nested">fix-arrows</div>
+      <div class="row space nested">excalidraw-mcp</div>
+      <div class="row space">api</div>
+      <div class="grp">Agents</div>
+      <div class="row"><span class="dot working"></span>fix-arrows<small>Working</small></div>
+      <div class="row"><span class="dot blocked"></span>api · ABC-123<small>Blocked</small></div>
+      <div class="row"><span class="dot done"></span>excalidraw-mcp<small>Done</small></div>
+      <div class="row"><span class="dot"></span>herdr-mods<small>Idle</small></div>
+    </div>
+    <div class="nest">
+      <div class="level"><b>Spaces</b><span>A repo or a worktree</span></div>
+      <div class="level"><b>Tabs, panes</b><span>Terminals side by side</span></div>
+      <div class="level"><b>Agents</b><span>All of them, in one list</span></div>
+      <div class="level"><b>Mods</b><span>Panes, tabs and popups in JavaScript</span></div>
+      <div class="level"><b>Core</b><span>Runs the terminals outside the window: close it, they keep going. Also over SSH.</span></div>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Space = un repo ou un worktree, imbriqués</li>
+    <li>Onglets et panes : terminaux ou mods</li>
+    <li>La liste des agents, tous spaces confondus</li>
+    <li>Mods : du JavaScript que Herdr affiche, on y revient</li>
+    <li>Core : un process séparé qui garde les terminaux</li>
+    <li>Fermer la fenêtre, crash de l'UI : les agents continuent</li>
+    <li>Même chose sur une machine SSH</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Agents" data-time="60" data-title="You already use worktrees">
+  <div class="split">
+    <div>
+      <h2>You already run agents in worktrees</h2>
+      <ul class="plain pain gap">
+        <li>Five worktrees, five terminals</li>
+        <li>Which one is waiting for you?</li>
+        <li>Which one finished ten minutes ago?</li>
+      </ul>
+    </div>
+    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t2</b> where-is-everyone</figcaption><img data-cat="2067tlLPVnQqHnqi4s" alt="Rows of crying cats"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Qui utilise déjà des worktrees ? (mains levées)</li>
+    <li>Le problème : on perd le fil, qui attend, qui a fini</li>
+    <li>C'est ce que Herdr règle</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ HERDR -->
+
+<section class="slide" data-section="Agents" data-time="45" data-title="Who needs me?">
+  <h2>Who needs me?</h2>
+  <div class="states">
+    <div class="state-card"><span class="dot working"></span><h3>Working</h3><p>Leave it alone</p></div>
+    <div class="state-card"><span class="dot blocked"></span><h3>Blocked</h3><p>Waiting for you</p></div>
+    <div class="state-card"><span class="dot done"></span><h3>Done</h3><p>Finished, not seen yet</p></div>
+    <div class="state-card"><span class="dot"></span><h3>Idle</h3><p>Nothing going on</p></div>
+  </div>
+  <p class="small gap-l"><kbd>⌘[</kbd> <kbd>⌘]</kbd> previous or next agent, a click to peek</p>
+  <aside class="notes"><ul>
+    <li>Les 4 statuts</li>
+    <li>⌘[ ⌘] pour passer d'un agent à l'autre</li>
+    <li>Clic = peek sans quitter l'onglet</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Agents" data-time="60" data-title="What it fixes">
+  <div class="split">
+    <div>
+      <h2>What it fixes</h2>
+      <div class="fixes">
+        <span class="was">Who is waiting?</span><i>→</i><span class="now"><span class="dot blocked"></span>a red dot</span>
+        <span class="was">Is it done?</span><i>→</i><span class="now"><span class="dot done"></span>a green dot</span>
+        <span class="was">Hunting for the terminal</span><i>→</i><span class="now"><kbd>⌘]</kbd></span>
+        <span class="was">Sub-agents you never see</span><i>→</i><span class="now">in the list</span>
+        <span class="was">Closing the laptop</span><i>→</i><span class="now">still running</span>
+      </div>
+    </div>
+    <figure class="peek"><figcaption><span class="dot working"></span><b>t3</b> the-team</figcaption><img data-cat="4bAEIAB84zPwc" alt="An office full of cats at computers"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant / après, ligne par ligne</li>
+    <li>Insister : les sous-agents apparaissent aussi</li>
+  </ul></aside>
+</section>
+
+<section class="slide demo" data-section="Agents" data-time="120" data-title="Demo: the sidebar">
+  <div class="demo-grid">
+    <div>
+      <h2>Demo</h2>
+      <p class="what">Four agents at once</p>
+      <ol class="steps">
+        <li>The spaces, worktrees under their repo</li>
+        <li><kbd>⌘]</kbd> to the blocked one, answer it</li>
+        <li>Peek at another</li>
+        <li>Close the window, open it again</li>
+      </ol>
+      <p class="fallback">Plan B: the slides before</p>
+    </div>
+    <div>
+      <figure class="peek two"><figcaption><span class="dot working"></span><b>t4</b> demo-time</figcaption><img data-cat="13CoXDiaCcCoyk" alt="A cat crouched, about to pounce"></figure>
+      <figure class="peek"><figcaption><span class="dot blocked"></span><b>t5</b> plan-b</figcaption><img data-cat="HkEAY1Yu8UWLS" alt="A cat missing a jump"></figure>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant : 4 agents lancés, 1 Blocked, 1 Done</li>
+    <li>Sidebar, ⌘], répondre, peek</li>
+    <li>Fermer / rouvrir la fenêtre</li>
+    <li>2 min max</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ WORKTREES -->
+<section class="slide" data-section="Worktrees" data-time="60" data-title="Herdr's worktrees today">
+  <div class="split">
+    <div>
+      <h2>Herdr's worktrees today</h2>
+      <ul class="plain pain gap">
+        <li>No first message for the agent</li>
+        <li>No setup script per repo</li>
+        <li>A worktree made by an agent gets no space</li>
+      </ul>
+    </div>
+    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t6</b> almost</figcaption><img data-cat="5f3XPhSmHYtG0pt8ec" alt="A cat failing to reach food on a board"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Herdr a un « New worktree », c'est une bonne base</li>
+    <li>Ce qui me manquait : premier message, setup, worktrees créés par l'agent</li>
+    <li>Mais on ne peut pas modifier les mods de Herdr directement…</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Worktrees" data-time="45" data-title="Changing Herdr without forking it">
+  <div class="patch">
+    <div>
+      <h2>Changing Herdr without forking it</h2>
+      <div class="rows">
+        <div><b>Herdr</b><span>resets its mods at every start</span></div>
+        <div><b>Patcher</b><span>applies my changes again</span></div>
+        <div><b>An update</b><span>breaks a patch? A toast says so</span></div>
+      </div>
+    </div>
+    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t7</b> herdr-update</figcaption><img data-cat="xM9K5ef5Hy3pC" alt="A cat pushing a cup off a table"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Herdr réécrit ses mods à chaque démarrage</li>
+    <li>Le patcher garde mes changements en patchs et les réapplique</li>
+    <li>Une mise à jour qui casse un patch : notification</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Worktrees" data-time="60" data-title="New worktree, patched">
+  <h2>New worktree, patched</h2>
+  <div class="rows">
+    <div><b><kbd>⌘⇧N</kbd></b><span>from any terminal of the repo</span></div>
+    <div><b>Message</b><span>the agent's first task, skills in one click</span></div>
+    <div><b>Branch</b><span>named by Haiku</span></div>
+    <div><b>Setup</b><span>the repo's script, then the agent starts</span></div>
+    <div><b>Sync</b><span>an agent's own worktrees get a space</span></div>
+  </div>
+  <aside class="notes"><ul>
+    <li>⌘⇧N, écrire le message, cliquer un skill</li>
+    <li>Branche proposée par Haiku</li>
+    <li>Setup par repo (.herdr/settings.json)</li>
+    <li>worktree-sync pour les worktrees créés par un agent</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ MODS -->
+<section class="slide" data-section="Mods" data-time="45" data-title="Mods">
+  <h2>Mods</h2>
+  <p class="lede gap-s">JavaScript that Herdr runs in a pane, a tab or a popup.</p>
+  <div class="anatomy">
+    <div><h3>Herdr</h3><pre>mods/excalidraw/
+  mod.json
+  main.js</pre></div>
+    <div><h3>My addition</h3><pre>mods/excalidraw/
+  mcp/server.mjs
+<span class="c"># tools for the agent,</span>
+<span class="c"># drives Herdr with herdr-app</span></pre></div>
+  </div>
+  <aside class="notes"><ul>
+    <li>mod.json + main.js : le format de Herdr</li>
+    <li>mcp/ : c'est moi, pas Herdr</li>
+    <li>Un serveur MCP ajouté à Claude (claude mcp add), qui pilote Herdr via herdr-app</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Mods" data-time="90" data-title="What I built">
+  <h2>What I built</h2>
+  <div class="built">
+    <div class="mod"><header><h3>Worktree</h3><kbd>⌘⇧N</kbd></header><p>Message, skills, setup</p></div>
+    <div class="mod"><header><h3>Linear</h3><kbd>⌘⇧I</kbd></header><p>Issues, an agent on one</p></div>
+    <div class="mod"><header><h3>GitLab</h3><kbd>⌘⇧G</kbd></header><p>Merge requests, an agent per branch</p></div>
+    <div class="mod"><header><h3>Sentry</h3><kbd>⌘⇧S</kbd></header><p>Errors, an agent on one</p></div>
+    <div class="mod"><header><h3>HTTP</h3><kbd>⌘⇧H</kbd></header><p>The agent writes requests, I send them</p></div>
+    <div class="mod"><header><h3>Excalidraw</h3><kbd>⌘⇧E</kbd></header><p>The agent draws, I edit</p></div>
+    <div class="mod"><header><h3>Code</h3><kbd>⌘E</kbd></header><p>Diff, comments to the agent</p></div>
+    <figure class="peek"><figcaption><span class="dot working"></span><b>t8</b> convoy</figcaption><img data-cat="jPfof9eZq78nNwuQEU" alt="Cats riding a toy train escorted by a motorbike"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Un mot par mod, on les verra en démo</li>
+    <li>Le motif : un écran pour moi, un accès pour l'agent</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ WORKFLOW -->
+<section class="slide" data-section="Workflow" data-time="75" data-title="One workflow, issue to release">
+  <div class="split" style="grid-template-columns: 1fr 300px">
+    <h2>One workflow, issue to release</h2>
+    <figure class="peek" style="height:210px"><figcaption><span class="dot blocked"></span><b>t9</b> wait</figcaption><img data-cat="uFimtvDocz9N9xEp9i" alt="A cartoon cat saying wait a minute"></figure>
+  </div>
+  <div class="flow">
+    <div class="gate"><small>1</small>Questions</div>
+    <div class="gate"><small>2</small>Risk</div>
+    <div class="gate"><small>3</small>Spec</div>
+    <div><small>4</small>Merge requests</div>
+    <div><small>5</small>CI and reviews</div>
+    <div class="gate"><small>6</small>Deploy</div>
+    <div><small>7</small>Recap</div>
+    <div><small>8</small>Cleanup</div>
+  </div>
+  <div class="legend"><span><span class="swatch"></span>waits for me</span><span><code>workflow-linear-build</code>, or <code>workflow-build</code> without Linear</span></div>
+  <aside class="notes"><ul>
+    <li>Des skills Claude, les mêmes à chaque fois</li>
+    <li>En rouge : l'agent attend mon ok, il passe Blocked</li>
+    <li>Le reste tourne seul</li>
+    <li>On passe aux démos</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ DEMOS -->
+<section class="slide demo" data-section="Demos" data-time="150" data-title="Demo: Linear">
+  <div class="demo-grid">
+    <div>
+      <h2>Demo</h2>
+      <p class="what">A Linear issue</p>
+      <ol class="steps">
+        <li><kbd>⌘I</kbd> an issue, Start a new worktree with agent</li>
+        <li>Pick <code>workflow-linear-build</code>, <kbd>⌘↵</kbd></li>
+        <li>It asks its questions: Blocked</li>
+      </ol>
+      <p class="fallback">Plan B: the workflow slide</p>
+    </div>
+    <div>
+      <figure class="peek"><figcaption><span class="dot working"></span><b>t10</b> on-it</figcaption><img data-cat="JIX9t2j0ZTN9S" alt="A cat typing furiously on a laptop"></figure>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant : une petite issue, un repo au setup rapide</li>
+    <li>⌘I, l'issue, Actions, Start a new worktree with agent</li>
+    <li>Cliquer workflow-linear-build, ⌘↵</li>
+    <li>Montrer le space qui apparaît, l'agent Blocked</li>
+  </ul></aside>
+</section>
+
+<section class="slide demo" data-section="Demos" data-time="120" data-title="Demo: Sentry">
+  <div class="demo-grid">
+    <div>
+      <h2>Demo</h2>
+      <p class="what">A Sentry error</p>
+      <ol class="steps">
+        <li><kbd>⌘⇧S</kbd> an error, Work with the agent</li>
+        <li>It finds the cause, files it in Linear</li>
+        <li>Same workflow from there</li>
+      </ol>
+      <p class="fallback">Plan B: skip it</p>
+    </div>
+    <div>
+      <figure class="peek"><figcaption><span class="dot blocked"></span><b>t11</b> incident</figcaption><img data-cat="GixmBxxtXYxGbzt4Ac" alt="A cat on a glowing magic circle"></figure>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant : une erreur Sentry réelle à montrer</li>
+    <li>⌘⇧S, l'erreur, Work with the agent</li>
+    <li>L'agent relie l'erreur à une issue Linear</li>
+  </ul></aside>
+</section>
+
+<section class="slide demo" data-section="Demos" data-time="120" data-title="Demo: GitLab review">
+  <div class="demo-grid">
+    <div>
+      <h2>Demo</h2>
+      <p class="what">A merge request</p>
+      <ol class="steps">
+        <li><kbd>⌘⇧G</kbd> a merge request</li>
+        <li>The agent on its branch explains it</li>
+        <li>Comment, approve</li>
+      </ol>
+      <p class="fallback">Plan B: skip it</p>
+    </div>
+    <div>
+      <figure class="peek"><figcaption><span class="dot done"></span><b>t12</b> reviewer</figcaption><img data-cat="VbnUQpnihPSIgIXuZv" alt="A cat with glasses at a laptop"></figure>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant : une MR ouverte à relire</li>
+    <li>⌘⇧G, diff et threads</li>
+    <li>Demander à l'agent de l'expliquer</li>
+  </ul></aside>
+</section>
+
+<section class="slide demo" data-section="Demos" data-time="150" data-title="Demo: no issue">
+  <div class="demo-grid">
+    <div>
+      <h2>Demo</h2>
+      <p class="what">No issue, same workflow</p>
+      <ol class="steps">
+        <li><kbd>⌘⇧N</kbd> a message, <code>workflow-build</code></li>
+        <li>It keeps me posted</li>
+        <li><kbd>⌘E</kbd> the diff, comments back to it</li>
+        <li><kbd>⌘⇧E</kbd> it draws, I move things</li>
+      </ol>
+      <p class="fallback">Plan B: skip it</p>
+    </div>
+    <div>
+      <figure class="peek"><figcaption><span class="dot working"></span><b>t13</b> bongo</figcaption><img data-cat="sthmCnCpfr8M8jtTQy" alt="Bongo cat tapping a table"></figure>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Avant : MCP excalidraw branché (/mcp)</li>
+    <li>⌘⇧N avec un message + workflow-build</li>
+    <li>Montrer les updates de l'agent</li>
+    <li>⌘E : diff, commenter, envoyer</li>
+    <li>Lui demander de dessiner, bouger une boîte, « qu'est-ce que j'ai changé ? »</li>
+  </ul></aside>
+</section>
+
+<!-- ============================================================ TRY IT -->
+<section class="slide try" data-section="Try it" data-time="30" data-title="Try it">
+  <div class="split">
+    <div>
+      <h2>Try it</h2>
+      <pre><span class="c"># install Herdr from herdr.dev</span>
+<span class="c"># New worktree, one agent in each</span>
+<span class="c"># watch the dots</span></pre>
+      <div class="links"><a href="https://herdr.dev">herdr.dev</a><a href="https://github.com/flozero/herdr-mods">github.com/flozero/herdr-mods</a></div>
+      <p class="lede gap-l">Questions?</p>
+    </div>
+    <figure class="peek" style="height:380px"><figcaption><span class="dot blocked"></span><b>t14</b> questions</figcaption><img data-cat="CwWYDU9YQHDnG" alt="A gang of cats walking toward the camera"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Commencer par les worktrees de Herdr, sans mes mods</li>
+    <li>Mes mods si vous voulez aller plus loin</li>
+    <li>Questions</li>
+  </ul></aside>
+</section>
+
+  <nav class="rail" aria-label="Parts of the talk"><h4>Agents</h4><ol id="rail"></ol></nav>
+  <div class="count" id="count"></div>
+</div></div>
+
+<div class="drawer" id="drawer" aria-live="polite"><div class="meta" id="drawer-meta"></div><div id="drawer-notes"></div></div>
+<div class="overview" id="overview"><ol id="overview-list"></ol></div>
+<aside class="presenter-panel" id="presenter">
+  <div class="clock" id="p-clock">00:00</div>
+  <div class="meta" id="p-meta"></div>
+  <div class="next" id="p-next"></div>
+  <div class="presenter-notes" id="p-notes"></div>
+  <div class="keys">← → move · T start / pause · R reset the clock · O all slides · this window drives the other</div>
+</aside>
+
+<script>
+(() => {
+  const slides = [...document.querySelectorAll(".slide")];
+  const stage = document.getElementById("stage");
+  const sections = [...new Set(slides.map((s) => s.dataset.section))];
+  const presenter = new URLSearchParams(location.search).has("presenter");
+  const channel = "BroadcastChannel" in window ? new BroadcastChannel("herding-agents") : null;
+  const plan = slides.map((s) => Number(s.dataset.time) || 60);
+  const total = plan.reduce((a, b) => a + b, 0);
+  let index = 0;
+  let clock = { startedAt: null, pausedAt: null, paused: 0 };
+
+  if (presenter) document.body.classList.add("presenter");
+
+  // ---- the stage fits its box
+  function fit() {
+    const box = presenter ? { w: innerWidth * 0.62 - 40, h: innerHeight - 40 } : { w: innerWidth, h: innerHeight };
+    const k = Math.min(box.w / 1600, box.h / 900);
+    stage.style.transform = `scale(${k})`;
+    stage.parentElement.style.width = presenter ? `${1600 * k + 40}px` : "";
+    stage.parentElement.style.height = presenter ? `${900 * k + 40}px` : "";
+    stage.style.margin = presenter ? `${(900 * k - 900) / 2}px ${(1600 * k - 1600) / 2}px` : "";
+  }
+  addEventListener("resize", fit);
+  fit();
+
+  // ---- cats: the local copy first (./fetch-cats.sh), else Giphy; only near the slide shown
+  function loadCats(n) {
+    for (const k of [n, n + 1, n - 1]) {
+      slides[k]?.querySelectorAll("img[data-cat]:not([src])").forEach((img) => {
+        const id = img.dataset.cat;
+        img.onerror = () => {
+          if (img.dataset.tried) return img.closest(".peek")?.classList.add("offline");
+          img.dataset.tried = "1";
+          img.src = `https://media.giphy.com/media/${id}/giphy.gif`;
+        };
+        img.src = `cats/${id}.gif`;
+      });
+    }
+  }
+
+  // ---- the rail: each part of the talk is an agent, Idle, Working or Done
+  const rail = document.getElementById("rail");
+  rail.innerHTML = sections.map((s) => `<li data-s="${s}"><span class="dot"></span><span>${s}</span><span class="state"></span></li>`).join("");
+  function paintRail() {
+    const here = sections.indexOf(slides[index].dataset.section);
+    rail.querySelectorAll("li").forEach((li, k) => {
+      const st = k < here ? "done" : k === here ? "working" : "idle";
+      li.className = st;
+      li.querySelector(".state").textContent = st === "done" ? "Done" : st === "working" ? "Working" : "Idle";
+    });
+    document.getElementById("count").textContent = `${index + 1} / ${slides.length}`;
+  }
+
+  // ---- the clock: elapsed against the plan of the slides before this one
+  const fmt = (s) => `${s < 0 ? "-" : ""}${String(Math.floor(Math.abs(s) / 60)).padStart(2, "0")}:${String(Math.floor(Math.abs(s) % 60)).padStart(2, "0")}`;
+  const elapsed = () => !clock.startedAt ? 0 : ((clock.pausedAt ?? Date.now()) - clock.startedAt - clock.paused) / 1000;
+  function startClock() { if (!clock.startedAt) { clock.startedAt = Date.now(); share(); } }
+  function toggleClock() {
+    if (!clock.startedAt) return startClock();
+    if (clock.pausedAt) { clock.paused += Date.now() - clock.pausedAt; clock.pausedAt = null; } else clock.pausedAt = Date.now();
+    share();
+  }
+  function resetClock() { clock = { startedAt: null, pausedAt: null, paused: 0 }; share(); }
+  function metaHtml() {
+    const before = plan.slice(0, index).reduce((a, b) => a + b, 0);
+    const e = elapsed();
+    const diff = e - before;
+    const pace = !clock.startedAt ? "clock stopped (T)" : `<span class="${diff > 15 ? "behind" : "ahead"}">${diff > 0 ? "+" : ""}${fmt(diff)} vs plan</span>`;
+    return `<span>slide ${index + 1}/${slides.length}</span><span>this slide ${fmt(plan[index])}</span><span>elapsed ${fmt(e)}${clock.pausedAt ? " (paused)" : ""}</span><span>planned ${fmt(before)} of ${fmt(total)}</span>${pace}`;
+  }
+  function tick() {
+    document.getElementById("drawer-meta").innerHTML = metaHtml();
+    if (presenter) {
+      document.getElementById("p-clock").textContent = fmt(elapsed());
+      document.getElementById("p-meta").innerHTML = metaHtml();
+    }
+  }
+  setInterval(tick, 500);
+
+  // ---- notes and presenter panel
+  function paintNotes() {
+    const notes = slides[index].querySelector(".notes")?.innerHTML ?? "";
+    document.getElementById("drawer-notes").innerHTML = notes;
+    if (presenter) {
+      document.getElementById("p-notes").innerHTML = notes;
+      const next = slides[index + 1];
+      document.getElementById("p-next").innerHTML = next ? `Next: <b>${next.dataset.title}</b>` : "Last slide";
+    }
+    tick();
+  }
+
+  // ---- moving
+  function show(n, { fromOther = false } = {}) {
+    index = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle("active", k === index));
+    stage.classList.toggle("on-demo", slides[index].classList.contains("demo"));
+    loadCats(index);
+    paintRail();
+    paintNotes();
+    paintOverview();
+    if (location.hash !== `#${index + 1}`) history.replaceState(null, "", `${location.search}#${index + 1}`);
+    if (!fromOther) share();
+  }
+  const go = (d) => { if (d) startClock(); show(index + d); };
+
+  // ---- the presenter window and the screen stay in step
+  function share() { channel?.postMessage({ index, clock }); }
+  channel?.addEventListener("message", (e) => {
+    if (e.data?.clock) clock = e.data.clock;
+    if (typeof e.data?.index === "number" && e.data.index !== index) show(e.data.index, { fromOther: true });
+    tick();
+  });
+
+  // ---- overview
+  const overview = document.getElementById("overview");
+  const list = document.getElementById("overview-list");
+  list.innerHTML = slides.map((s, k) => `<li><button data-k="${k}"><small>${k + 1} · ${s.dataset.section} · ${fmt(plan[k])}</small>${s.dataset.title}</button></li>`).join("");
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    overview.classList.remove("open");
+    show(Number(b.dataset.k));
+  });
+  function paintOverview() { list.querySelectorAll("button").forEach((b, k) => b.classList.toggle("here", k === index)); }
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (overview.classList.contains("open") && (k === "Escape" || k === "o" || k === "O")) { overview.classList.remove("open"); return; }
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); go(1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); go(-1); }
+    else if (k === "Home") show(0);
+    else if (k === "End") show(slides.length - 1);
+    else if (k === "n" || k === "N") document.getElementById("drawer").classList.toggle("open");
+    else if (k === "t" || k === "T") toggleClock();
+    else if (k === "r" || k === "R") resetClock();
+    else if (k === "o" || k === "O") { overview.classList.add("open"); list.querySelector(".here")?.focus(); }
+    else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+    else if ((k === "p" || k === "P") && !presenter) window.open(`${location.pathname}?presenter#${index + 1}`, "herding-agents-presenter", "width=1400,height=820");
+  });
+  document.querySelector(".viewport").addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    go(e.clientX > innerWidth / 2 ? 1 : -1);
+  });
+
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1, { fromOther: true });
+})();
+</script>
+</body>
+</html>
