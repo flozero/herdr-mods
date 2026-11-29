@@ -13,6 +13,9 @@ const STORE = path.join(os.homedir(), ".config/herdr-linear/mcp.json");
 const LOGIN_TIMEOUT = 5 * 60 * 1000;
 const WATCHER = "linear-watch";
 const ISSUE_ID = /^[A-Z][A-Z0-9]*-\d+$/;
+// What a merge request or pipeline watch is keyed by: an issue id, or the slug of a build with no issue (workflow-build).
+const WATCH_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const idOk = (kind, id) => (kind === "comments" ? ISSUE_ID : WATCH_ID).test(id ?? "");
 
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -200,7 +203,7 @@ export function watchesOf(terminal) {
   for (const [k, value] of Object.entries(terminal.labels ?? {})) {
     for (const [kind, prefix] of Object.entries(KINDS)) {
       const id = k.startsWith(prefix) ? k.slice(prefix.length) : null;
-      if (id && ISSUE_ID.test(id) && value && (kind === "comments" || TARGET[kind].test(value))) out.push({ kind, id, value });
+      if (id && idOk(kind, id) && value && (kind === "comments" || TARGET[kind].test(value))) out.push({ kind, id, value });
     }
   }
   return out;
@@ -265,8 +268,8 @@ async function watched() {
   return out;
 }
 
-function checkId(id) {
-  if (!ISSUE_ID.test(id ?? "")) throw new Error(`not an issue identifier: ${id}`);
+function checkId(id, kind) {
+  if (!idOk(kind, id)) throw new Error(`not ${kind === "comments" ? "an issue identifier" : "an issue identifier or a slug"}: ${id}`);
   const term = process.env.HC_TERMINAL_ID;
   if (!term) throw new Error("run it from a Herdr terminal (HC_TERMINAL_ID is not set)");
   return term;
@@ -285,7 +288,7 @@ async function ensureWatcher() {
 }
 
 async function watch(kind, id, project, number) {
-  const term = checkId(id);
+  const term = checkId(id, kind);
   const now = new Date().toISOString();
   const value = kind === "comments" ? now : kind === "mr" ? `${project}!${number}@${now}` : `${project}#${number}`;
   if (kind !== "comments" && !TARGET[kind].test(value)) throw new Error(`expected <group/project> <number>, got ${project} ${number}`);
@@ -294,14 +297,15 @@ async function watch(kind, id, project, number) {
 }
 
 async function unwatch(id, kind) {
-  const term = checkId(id);
+  const term = checkId(id, kind);
   if (kind && !KINDS[kind]) throw new Error(`kind is one of ${Object.keys(KINDS).join(", ")}`);
   await hc(["label", term, ...(kind ? [KINDS[kind]] : Object.values(KINDS)).map((prefix) => `${prefix}${id}=`)]);
   return { issue: id, kind: kind ?? "all", terminal: term };
 }
 
 async function watcher({ every, once }) {
-  const me = (await tool("whoami", {}))?.user?.id;
+  let me;
+  const linearMe = async () => (me ??= (await tool("whoami", {}))?.user?.id);
   const gitlabMe = await glab("user").then((u) => u.username).catch(() => null);
   for (;;) {
     const list = await watched().catch(() => null);
@@ -310,7 +314,7 @@ async function watcher({ every, once }) {
     const onComments = ready.filter((w) => w.kind === "comments");
     for (const id of new Set(onComments.map((w) => w.id))) {
       const comments = await tool("list_comments", { issueId: id }).then((v) => v?.comments ?? []).catch(() => null);
-      if (!comments) continue;
+      if (!comments || !(await linearMe().catch(() => null))) continue;
       for (const w of onComments.filter((x) => x.id === id)) {
         const fresh = newComments(comments, w.value, me);
         if (!fresh.length) continue;
