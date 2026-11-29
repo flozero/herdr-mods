@@ -1,6 +1,6 @@
 diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-24 09:46:07
-+++ b/mods/menu/main.js	2026-11-24 09:46:07
+--- a/mods/menu/main.js	2026-11-28 12:00:00
++++ b/mods/menu/main.js	2026-11-28 12:00:00
 @@ -5,7 +5,7 @@
  
  import { View, div, svg } from "gpui-kit";
@@ -37,10 +37,10 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    }
  
 diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-11-24 09:46:07
-+++ b/mods/new-menu/main.js	2026-11-24 09:46:07
-@@ -59,7 +59,7 @@
-     const space = spaces().find(s => s.active);
+--- a/mods/new-menu/main.js	2026-11-28 12:00:00
++++ b/mods/new-menu/main.js	2026-11-28 12:00:00
+@@ -60,7 +60,7 @@
+     const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
      const installed = this.agents.filter(a => a.installed);
      const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
 -    return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
@@ -48,7 +48,7 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
        .id("new-menu").track_focus(this.handle)
        .on_key_down((e) => {
          if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
-@@ -77,6 +77,7 @@
+@@ -78,6 +78,7 @@
        .child(div().h(1).mx(4).my(5).bg(t.border))
        .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new", here()), shortcut("space.new")))
        .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 400, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
