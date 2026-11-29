@@ -8,16 +8,16 @@ None. Open the window and click **Connect Sentry**: your browser asks you to acc
 
 ## What it does
 
-Sentry issues in a Herdr window: your issues or your teams', with their stack traces, breadcrumbs, tags and activity, and edits to the status, assignee and priority, notes, and links to Linear issues. The issues the focused terminal mentions come first.
+Sentry issues in a Herdr window: your issues or your teams', with their stack traces, breadcrumbs, tags and activity, and edits to the status, assignee and priority, and notes. The issues the focused terminal mentions come first.
 
 - **The list**: the person menu (`p`) shows the issues assigned or suggested to you, you and your teams, one team, or everyone. `1`–`4` (or `Tab`) switch between Unresolved, For review, Escalating and Archived; `t` picks the period (1h to 90d) and `f` the sort. `/` searches, and takes a pasted issue id or Sentry link too.
 - **An issue** opens full width. The exceptions come newest first with their frames, newest frame first: runs of library frames are folded (a click unfolds them), and a frame whose file is in the repo opens in a Code tab at its line. Then the last breadcrumbs, the environment and release spread, the tags, the related issues (they open on top, `Esc` comes back) and the activity, with its notes.
 - **The sidebar**: **Open in Sentry**, **Actions**, the properties (status `s`, assignee `⇧A`, priority `p`, project, events and users, first and last seen, environment and release), the linked issues and the suspect commit.
 - **Status** (`s`): unresolved, resolved, resolved in the next release, ignored until it escalates, for an hour, a day, a week, or forever. `⇧R` resolves, `⇧I` ignores until it escalates. `a` assigns to you.
 - **Notes** (`m`): a Markdown note in the issue's activity, seen by the whole team. `⌘↵` adds it.
-- **Link a Linear issue** (`⇧L`, or `+` by Linked issues): paste the issue's link. Each issue opened writes its links to `~/.herdr/links/<ID>.json`, for the other mods: `⌘I` in a `sentry-<id>` worktree opens its Linear issue.
+- **Shared with the other mods**: each issue opened writes its id and links to `~/.herdr/links/<ID>.json`: `⌘I` in a `sentry-<id>` worktree opens its Linear issue.
 - **Actions → Start a new worktree with agent** (`w`) opens Herdr's New worktree (`worktreeMod`) filled in: the branch `<prefix>/sentry-<id>`, the id as the space's name, and as the agent's task the issue, its app frames, the last breadcrumbs, the main tags, the suspect commit and the related issues. Pick the workflow there (for example the `workflow-investigate` skill), write a first message, then `⌘↵`. The repo is the one with the most files from the stack trace among where Sentry was opened from, the open spaces and `worktreeRepo`, else the one named after the Sentry project.
-- **Edits show at once**: status, assignee, priority, notes and links change on screen before Sentry answers; the saves go one after the other, with **Saving…** in the header while any are on their way. A save Sentry refuses puts the issue back and leaves a red bar at the top: **Go back to the issue** (with the note or link you typed, ready to send again), **Retry**, **Copy error**, `×`.
+- **Edits show at once**: status, assignee, priority and notes change on screen before Sentry answers; the saves go one after the other, with **Saving…** in the header while any are on their way. A save Sentry refuses puts the issue back and leaves a red bar at the top: **Go back to the issue** (with the note you typed, ready to send again), **Retry**, **Copy error**, `×`.
 - **Ask the agent** (`k`, or `⌥↵` in the note box) opens a read-only agent on the right to answer questions about the issue. Nothing is posted.
 
 ## Keys
@@ -62,6 +62,7 @@ From `keys/sentry.json` and `keys/sentry.linux.json`. The other keys are in the 
 
 - **Seer** (`analyze_issue_with_seer`): not in the window.
 - **Merging, deleting and bulk edits**: the MCP tools edit one issue at a time.
+- **Linking a Linear issue**: Sentry's `link_issue` needs the Linear app installed in the organization. The linked issues Sentry already has are shown.
 - **The event list and charts**: only the latest event is shown.
 
 ## Security

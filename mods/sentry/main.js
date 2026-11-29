@@ -437,20 +437,6 @@ export default class Sentry extends View {
     this.mutate(cx, { id: issue.shortId, args: { priority }, fields: { priority }, what: `Priority of ${issue.shortId}`, done: `${issue.shortId}: priority ${priority}` });
   }
 
-  linkIssue(issue, url, cx) {
-    const u = String(url ?? "").trim();
-    if (!issue) return;
-    if (!/^https:\/\/\S+$/.test(u)) { this.say("Paste the issue's https link (Linear: Copy link)", cx, "error"); return; }
-    const d = this.details[issue.shortId];
-    const entry = { title: u.replace(/^https:\/\/(?:www\.)?/, ""), url: u, kind: "link", pending: true };
-    this.mutate(cx, { id: issue.shortId, tool: "link_issue", args: { externalIssueUrl: u }, what: `Link to ${issue.shortId}`, done: `Linked to ${issue.shortId}`,
-      local: {
-        apply: () => { if (d) this.details[issue.shortId] = { ...this.details[issue.shortId], external: [...(this.details[issue.shortId].external ?? []), entry] }; },
-        undo: () => { const x = this.details[issue.shortId]; if (x) this.details[issue.shortId] = { ...x, external: (x.external ?? []).filter((e) => e !== entry) }; },
-      },
-      restore: (cx) => this.openPicker("link", cx, u) });
-  }
-
   openNote(id, cx) {
     if (!this.connected) { this.say("Connect Sentry first", cx); return; }
     this.noteFor = id;
@@ -627,7 +613,7 @@ export default class Sentry extends View {
     if (!this.connected) { this.say("Connect Sentry first", cx); return; }
     this.picker = this.picker?.kind === kind && !value ? null : { kind, id, sel: 0 };
     this.pop = null; this.actionsOpen = false;
-    if (this.picker && (kind === "assign" || kind === "link")) { this.pickInput.set_value(value); cx.timer.after(0, () => this.pickInput.focus()); }
+    if (this.picker && kind === "assign") { this.pickInput.set_value(value); cx.timer.after(0, () => this.pickInput.focus()); }
     else this.focusMain();
     cx.notify();
   }
@@ -652,7 +638,6 @@ export default class Sentry extends View {
   pickPicker(row, cx) {
     const p = this.picker, issue = p && this.issueById(p.id);
     if (!p || !issue) return;
-    if (p.kind === "link") { const url = this.pickInput.value(); this.picker = null; this.focusMain(); this.linkIssue(issue, url, cx); return; }
     if (!row) return;
     this.picker = null;
     this.focusMain();
@@ -814,7 +799,7 @@ export default class Sentry extends View {
     };
     const m = this.mode === "detail" ? {
       ...common, backspace: () => this.back(cx),
-      p: () => this.openPicker("priority", cx), m: () => this.openNote(this.shownId(), cx), "shift-l": () => this.openPicker("link", cx),
+      p: () => this.openPicker("priority", cx), m: () => this.openNote(this.shownId(), cx),
       g: () => { const l = this.agentTab(this.shownId()); if (l) { run("space.select", { id: l.space.id }); run("tab.select", { id: l.tab.id }); } else this.say("No tab for this issue", cx); },
     } : {
       ...common,
@@ -1171,7 +1156,7 @@ export default class Sentry extends View {
   pickerView(t) {
     const p = this.picker, list = this.pickerChoices(), sel = Math.min(p.sel, Math.max(0, list.length - 1));
     const issue = this.issueById(p.id);
-    const typed = p.kind === "assign" || p.kind === "link";
+    const typed = p.kind === "assign";
     const current = p.kind === "status" ? STATUS_CHOICES.find((c) => c.fields.status === issue?.status && c.fields.substatus === issue?.substatus)?.key
       : p.kind === "priority" ? issue?.priority : null;
     return v_flex().gap(1).p(6).w_full().rounded(8).border_1().border_color(t.border).bg(t.surface ?? t.popover)
@@ -1181,8 +1166,7 @@ export default class Sentry extends View {
         .child(div().w(14).flex_none().text_size(11).text_color(t.dim).child(!typed && n < 9 ? String(n + 1) : ""))
         .child(div().flex_1().min_w(0).truncate().child(r.label))
         .when(r.key === current, (el) => el.child(div().text_size(11).text_color(t.accent).child("✓")))))
-      .when(p.kind === "link", (el) => el.child(div().px(8).py(2).text_size(11).text_color(t.dim).child("Paste the Linear issue's link (Copy link), then Enter")))
-      .when(p.kind !== "link", (el) => el.child(div().px(8).pt(4).text_size(11).text_color(t.dim).child(typed ? "Type to filter · ↑↓ · Enter · Esc" : "1–9 or ↑↓ Enter · Esc")));
+      .child(div().px(8).pt(4).text_size(11).text_color(t.dim).child(typed ? "Type to filter · ↑↓ · Enter · Esc" : "1–9 or ↑↓ Enter · Esc"));
   }
 
   sidebar(t, issue, d, inline) {
@@ -1223,7 +1207,6 @@ export default class Sentry extends View {
         .child(item("next", "Resolve in the next release", "", (cx) => this.setStatus(issue, STATUS_CHOICES.find((c) => c.key === "next"), cx)))
         .child(item("ignore", "Ignore until it escalates", "⇧I", (cx) => this.ignore(issue, cx)))
         .child(item("assign-me", "Assign to me", "a", (cx) => this.assignMe(issue, cx)))
-        .child(item("link", "Link a Linear issue…", "⇧L", (cx) => this.openPicker("link", cx)))
         .child(item("copy-link", "Copy link", "y", (cx) => this.copy(issue.url, "link", cx)))
         .child(item("copy-id", "Copy id", "i", (cx) => this.copy(id, "id", cx)))))
       .when(Boolean(link), (el) => el.child(h_flex().id("d-agent").h(34).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.accent).bg(t.raised).cursor_pointer()
@@ -1237,15 +1220,12 @@ export default class Sentry extends View {
       .child(actions)
       .child(v_flex().gap(2).child(div().px(6).pb(2).text_size(11).font_semibold().text_color(t.dim).child("Properties")).children(facts))
       .child(v_flex().gap(4)
-        .child(h_flex().id("sp-links").h(22).px(6).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_mouse_down("left", stop).on_click((_e, cx) => this.openPicker("link", cx))
-          .child(div().flex_1().text_size(11).font_semibold().text_color(t.dim).child("Linked issues")).child(div().text_size(13).text_color(t.dim).child("+")))
-        .when(picking("link"), (el) => el.child(this.pickerView(t)))
+        .child(div().px(6).text_size(11).font_semibold().text_color(t.dim).child("Linked issues"))
         .children(external.map((x, n) => h_flex().id(`ext-${n}`).h(26).px(6).gap(6).items_center().rounded(6).text_size(12)
           .when(Boolean(x.url), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => this.openUrl(x.url, cx)))
           .child(div().flex_1().min_w(0).truncate().text_color(x.pending ? t.dim : t.foreground).child(x.title))
           .when(Boolean(x.kind), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(x.kind)))))
-        .when(!external.length && !picking("link"), (el) => el.child(div().px(6).text_size(12).text_color(t.dim).child("None"))))
+        .when(!external.length, (el) => el.child(div().px(6).text_size(12).text_color(t.dim).child("None"))))
       .when(Boolean(d?.suspect), (el) => el.child(v_flex().gap(4)
         .child(div().px(6).text_size(11).font_semibold().text_color(t.dim).child("Suspect commit"))
         .child(div().px(6).text_size(12).child([d.suspect.id?.slice(0, 10), d.suspect.message].filter(Boolean).join(" · ")))
@@ -1261,7 +1241,7 @@ export default class Sentry extends View {
       ["s", "Status"], ["⇧R", "Resolve"], ["⇧I", "Ignore until it escalates"], ["a", "Assign to me"], ["⇧A", "Assign to…"],
       ["w", `New worktree with ${agent}`], ["k", `Ask ${agent}`],
     ];
-    if (this.mode === "detail") return [["Esc", "Back"], ...issue, ["p", "Priority"], ["m", "Add a note"], ["⇧L", "Link a Linear issue"], ["g", "Go to the agent's tab"], ["⌘R", "Refresh"], ["⌃/", "Shortcuts"]];
+    if (this.mode === "detail") return [["Esc", "Back"], ...issue, ["p", "Priority"], ["m", "Add a note"], ["g", "Go to the agent's tab"], ["⌘R", "Refresh"], ["⌃/", "Shortcuts"]];
     return [["↑↓", "Move"], ["↵", "Open"], ["/", "Search, or paste an id or link"], ["1–4 · Tab", "Unresolved, For review, Escalating, Archived"],
       ["p", "Whose issues"], ["t", "Period"], ["f", "Sort"], ...issue, ["⌘R", "Refresh"], ["Esc", "Close"], ["⌃/", "Shortcuts"]];
   }

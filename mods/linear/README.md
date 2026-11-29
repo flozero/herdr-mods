@@ -72,7 +72,7 @@ Linear's public API (`api.linear.app/graphql`) refuses the MCP token, and has no
 
 ## Links
 
-`~/.herdr/links/<ID>.json` holds the links of an item from another mod (`{ id, from, url, links }`), with no tie between the mods: the Sentry mod writes the linked issues of each issue it opens. When the branch, folder or tab names no Linear issue, `cmd-i` looks for a file whose id is in them, and opens the first Linear issue its links point to.
+`~/.herdr/links/<ID>.json` holds the links of an item from another mod (`{ id, from, url, links }`), with no tie between the mods: the Sentry mod writes the linked issues of each issue it opens. When the branch, folder or tab names no Linear issue, `cmd-i` looks for a file whose id is in them, and opens the first Linear issue its links point to; with none, the issue whose title names that id (`list_issues` searched for it). It opens straight on the detail, with Loading… until it's found.
 
 ## Security
 

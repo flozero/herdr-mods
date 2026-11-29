@@ -1497,6 +1497,7 @@ export default class Linear extends View {
     return {
       list: async () => { const r = await exec("ls", ["-1", dir]).catch(() => null); return r?.code === 0 ? r.stdout.split("\n").filter(Boolean) : []; },
       read: (name) => readTextFile(`${dir}/${name}`).catch(() => null),
+      search: (id) => api.searchIssues([{ tool: "list_issues", args: { query: id, limit: 10 } }]),
     };
   }
 
