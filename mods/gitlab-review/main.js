@@ -119,12 +119,8 @@ function repliesTo(threads, me, since) {
 }
 const has = (text, q) => String(text ?? "").toLowerCase().includes(q);
 
-const herdrEditorMod = async () => {
-  for (const mod of ["code", "vscode"]) {
-    if ((await exec("test", ["-f", `${appHome()}/mods/${mod}/main.js`]).catch(() => ({ code: 1 }))).code === 0) return mod;
-  }
-  return null;
-};
+const herdrEditorMod = async () =>
+  (await exec("test", ["-f", `${appHome()}/mods/code/main.js`]).catch(() => ({ code: 1 }))).code === 0 ? "code" : null;
 
 export default class GitlabReview extends View {
   init(_props, cx) {
@@ -515,8 +511,8 @@ export default class GitlabReview extends View {
 
   async openPath(app, path, cx, fresh = false) {
     if (app !== HERDR_EDITOR) return openIn(exec, app, path);
-    const mod = this.herdrEditor ?? "vscode";
-    const name = `${mod === "code" ? "Code" : "VS Code"} · ${path.split("/").pop()}`;
+    const mod = "code";
+    const name = `Code · ${path.split("/").pop()}`;
     for (const space of spaces()) {
       const tab = space.tabs.find((candidate) => candidate.name === name && panes().some((pane) => pane.tab === candidate.id && pane.mod === mod));
       if (tab) {
@@ -525,7 +521,7 @@ export default class GitlabReview extends View {
         return { code: 0 };
       }
     }
-    await this.openModTab(cx, path, { name, mod, props: mod === "code" ? { root: path, mode: "changes" } : { folder: path } }, fresh);
+    await this.openModTab(cx, path, { name, mod, props: { root: path, mode: "changes" } }, fresh);
     return { code: 0 };
   }
 

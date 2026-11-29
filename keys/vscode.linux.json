@@ -1,6 +1,0 @@
-{
-  "global": {
-    "cmd-alt-e": "mod.open:vscode-open",
-    "ctrl-alt-shift-e": "mod.open:vscode-open"
-  }
-}

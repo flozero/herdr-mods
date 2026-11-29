@@ -49,7 +49,6 @@ Each group installs alone (`./install-<group>.sh`) and has its README: what it d
 - [http-installation](mods/http/README.md): an HTTP client in a pane, with variables and an MCP for the agent to write requests. `cmd-shift-h` (Linux `ctrl-alt-h`).
 - [excalidraw-installation](mods/excalidraw/README.md): an Excalidraw canvas an agent can draw on, and save as a PNG. `cmd-shift-e` (Linux `ctrl-alt-e`).
 - [code-installation](mods/code/README.md): Herdr's own editor with language servers, the branch's changes and review comments for the agent, needs the Herdr fork with the editor language-server API. `cmd-e` (Linux `ctrl-alt-c`).
-- [vscode-installation](mods/vscode/README.md): VS Code in a pane, needs the Herdr fork with the webview. `cmd-alt-e` (Linux `ctrl-alt-shift-e`).
 
 - [skills-installation](skills/README.md): the workflows (`workflow-linear-build`, `workflow-idea`, `workflow-oncall`, `workflow-oncall-incident`), their `sdlc-*` steps and the read-only `debug-*` skills, copied to `~/.claude/skills`; and the compaction hooks, copied to `~/.claude/hooks` (wired by hand in `~/.claude/settings.json`).
 
