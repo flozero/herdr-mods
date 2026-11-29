@@ -11,12 +11,36 @@ import { toSvg } from "./svg.mjs";
 const INSTRUCTIONS = `A live Excalidraw canvas in Herdr, beside this terminal. open_canvas first: it shows the drawing next to you and the person sees every change as you make it. A named drawing is kept in ~/.herdr/drawings/<project>/, the project being this repository (its worktrees share it) or the current folder.
 Coordinates are pixels, x to the right and y down. Shapes default to 160x80; leave about 80px between shapes and lay them out on a grid.
 Give shapes short readable ids ("api", "db") so arrows can join them with from/to; an arrow follows its shapes when they move.
+Every option of excalidraw.com's style panel is there: fillStyle, strokeWidth, strokeStyle, roughness, opacity, edges, arrowType (elbow for right-angled arrows), startArrowhead and endArrowhead (a two-way arrow has both), fontFamily, fontSize, textAlign; points bends an arrow or line.
 The person draws too and their edits are saved to the same file: read_canvas gives the whole drawing and what the person changed since you last read or drew (added, removed, moved, resized, relabeled, recolored, rewired). Call it before changing a drawing the person may have touched, and when they say they changed something.`;
 
 let current = null;
 let seen = [];
 
 const look = async () => summarize((await readDoc(current)).elements ?? []);
+
+const HEADS = ["none", "arrow", "triangle", "triangle_outline", "circle", "circle_outline", "diamond", "diamond_outline", "bar"];
+
+// The style panel of excalidraw.com, for draw and update_shape alike.
+const styleProps = {
+  color: { type: "string", description: "Stroke color (and the label's), e.g. #1e1e1e, #e03131, #2f9e44, #1971c2, #f08c00" },
+  fill: { type: "string", description: "Background color, e.g. #a5d8ff, #b2f2bb, #ffec99, #ffc9c9; \"transparent\" for none" },
+  fillStyle: { type: "string", enum: ["solid", "hachure", "cross-hatch"], description: "How the background is painted (default solid)" },
+  strokeWidth: { type: "number", description: "1 thin, 2 bold (default), 4 extra bold" },
+  strokeStyle: { type: "string", enum: ["solid", "dashed", "dotted"] },
+  dashed: { type: "boolean", description: "Same as strokeStyle dashed" },
+  roughness: { type: "number", enum: [0, 1, 2], description: "Sloppiness: 0 architect (clean), 1 artist (default), 2 cartoonist" },
+  opacity: { type: "number", description: "0 to 100 (default 100)" },
+  edges: { type: "string", enum: ["round", "sharp"], description: "Rectangle or diamond corners (default round)" },
+  arrowType: { type: "string", enum: ["round", "sharp", "elbow"], description: "Arrow or line: curved through its bends (default), straight segments, or elbow (arrows only: right angles, routed between from and to)" },
+  startArrowhead: { type: "string", enum: HEADS, description: "Arrow: the head at its start (default none)" },
+  endArrowhead: { type: "string", enum: HEADS, description: "Arrow: the head at its end (default arrow)" },
+  fontFamily: { type: "string", enum: ["hand-drawn", "normal", "code"], description: "Text or label font (default hand-drawn)" },
+  fontSize: { type: "number", description: "Text or label size: 16 S, 20 M (default), 28 L, 36 XL" },
+  textAlign: { type: "string", enum: ["left", "center", "right"], description: "A text element's alignment" },
+  points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+    description: "Arrow or line: its points [[x, y], ...] in canvas coordinates, to bend it; with from/to the first and last are moved onto those shapes' edges" },
+};
 
 const shapeSchema = {
   type: "object",
@@ -25,14 +49,11 @@ const shapeSchema = {
     id: { type: "string", description: "Your id for it, to join arrows or update it later" },
     x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" },
     text: { type: "string", description: "Label inside a shape or on an arrow, or the text of a text element (\\n for new lines)" },
-    color: { type: "string", description: "Stroke color, e.g. #1e1e1e, #e03131, #2f9e44, #1971c2" },
-    fill: { type: "string", description: "Background color, e.g. #a5d8ff, #b2f2bb, #ffec99, #ffc9c9" },
-    dashed: { type: "boolean" },
-    fontSize: { type: "number" },
     from: { type: "string", description: "Arrow or line: id of the shape it starts from" },
     to: { type: "string", description: "Arrow or line: id of the shape it ends at" },
     x2: { type: "number", description: "Arrow or line without from/to: end x" },
     y2: { type: "number", description: "Arrow or line without from/to: end y" },
+    ...styleProps,
   },
   required: ["type"],
 };
@@ -43,14 +64,17 @@ const TOOLS = [
       name: { type: "string", description: "A name for the drawing, kept in ~/.herdr/drawings/<project>/" },
       path: { type: "string", description: "Or the path of a .excalidraw file (absolute, or relative to the working directory)" },
     } } },
-  { name: "read_canvas", description: "What is on the canvas now (one entry per shape: id, position, size, text, colors, arrow ends) and what the person changed since you last read or drew.",
+  { name: "read_canvas", description: "What is on the canvas now (one entry per shape: id, position, size, text, colors, arrow ends, and any style that isn't the default, named as draw takes it) and what the person changed since you last read or drew.",
     inputSchema: { type: "object", properties: {} } },
   { name: "draw", description: "Add shapes, text and arrows. Shapes come first in the list, then the arrows that join them.",
     inputSchema: { type: "object", properties: { shapes: { type: "array", items: shapeSchema } }, required: ["shapes"] } },
-  { name: "update_shape", description: "Move, resize, recolor or relabel one shape; its label and arrows follow.",
+  { name: "update_shape", description: "Change one shape, text, arrow or line: move, resize, relabel, restyle (any style draw takes), bend an arrow (points), rewire its ends (from/to), turn its heads around. Its label and the arrows joined to it follow.",
     inputSchema: { type: "object", properties: {
       id: { type: "string" }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" },
-      text: { type: "string" }, color: { type: "string" }, fill: { type: "string" },
+      text: { type: "string", description: "The label (added if the shape has none) or the text" },
+      from: { type: ["string", "null"], description: "Arrow or line: the shape its start joins; null frees it" },
+      to: { type: ["string", "null"], description: "Arrow or line: the shape its end joins; null frees it" },
+      ...styleProps,
     }, required: ["id"] } },
   { name: "delete_shapes", description: "Delete shapes by id, with their labels and the arrows bound to them.",
     inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] } },
