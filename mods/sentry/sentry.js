@@ -56,11 +56,13 @@ export function shortIdsIn(texts, slugs, max = 10) {
 
 export const shortIdIn = (texts, slugs) => shortIdsIn(texts, slugs, 1)[0] ?? null;
 
+const line = (s) => (s == null ? null : String(s).replace(/\s+/g, " ").trim());
+
 export function issueOf(x) {
   if (!x?.shortId) return null;
   return {
     shortId: x.shortId,
-    title: x.title ?? "",
+    title: line(x.title) ?? "",
     url: x.url ?? null,
     status: x.status ?? null,
     substatus: x.substatus ?? null,
@@ -70,7 +72,7 @@ export function issueOf(x) {
     assignedTo: x.assignedTo ?? null,
     firstSeen: x.firstSeen ?? null,
     lastSeen: x.lastSeen ?? null,
-    culprit: x.culprit ?? null,
+    culprit: line(x.culprit) || null,
     project: x.projectSlug ?? x.project ?? null,
     platform: x.platform ?? null,
     priority: x.priority ?? null,

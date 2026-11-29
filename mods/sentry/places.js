@@ -53,28 +53,7 @@ export function localFolders(extra = []) {
   return [...extra, ...spaces().filter((s) => !s.machine).map((s) => s.folder)].filter(Boolean);
 }
 
-export function choices(shortId, repo, branch) {
-  const out = [];
-  const id = shortId.toUpperCase();
-  for (const s of spaces()) {
-    for (const tab of s.tabs) if (tab.name.toUpperCase().includes(id)) out.push({ kind: "go", space: s, tab, folder: s.folder });
-  }
-  if (repo) out.push({ kind: "worktree", folder: repo.folder, name: repo.name, branch });
-  for (const s of spaces()) out.push({ kind: "tab", space: s, folder: s.folder });
-  return out;
-}
-
-export async function start(c, { name, argv, task, worktreeMod }) {
-  if (c.kind === "go") {
-    run("space.select", { id: c.space.id });
-    run("tab.select", { id: c.tab.id });
-    return;
-  }
-  if (c.kind === "tab") {
-    run("tab.new", { space: c.space.id, folder: c.folder || undefined, name, argv, task });
-    run("space.select", { id: c.space.id });
-    return;
-  }
+export async function worktree(c, { name, argv, task, worktreeMod }) {
   if (worktreeMod) {
     openOverlay({ mod: worktreeMod, kind: "dialog", width: 800, height: 560,
       props: { folder: c.folder, branch: c.branch, name, tab: name, argv, task, repoSpace: true, ask: true } });

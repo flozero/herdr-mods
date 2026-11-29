@@ -60,6 +60,8 @@ test("an issue gets the fields the mod reads", () => {
   assert.equal(statusText(i), "unresolved · regressed");
   assert.equal(statusText({ status: "ignored", substatus: "archived_until_escalating" }), "ignored · until escalating");
   assert.equal(issueOf({}), null);
+  assert.equal(issueOf({ shortId: "X-1", title: "WITH a AS\n  (SELECT 1)\n", culprit: " \n" }).title, "WITH a AS (SELECT 1)");
+  assert.equal(issueOf({ shortId: "X-1", culprit: " \n" }).culprit, null);
   assert.equal(issueBranch("WIDGET-1AB", "ada"), "ada/sentry-widget-1ab");
   assert.equal(issueBranch("WIDGET-1AB", null), "sentry-widget-1ab");
   assert.equal(ago("2026-11-27T10:00:00Z", Date.parse("2026-11-27T13:00:00Z")), "3h");

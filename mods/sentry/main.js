@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, run, spaces, panes, focused, terminals, exec, hc, appHome, home, nextCommand, window as appWindow } from "herdr";
+import { theme, props, closeOverlay, run, spaces, panes, focused, terminals, exec, hc, appHome, home, nextCommand, readTextFile, writeTextFile, window as appWindow } from "herdr";
 import * as fs from "fs/promises";
 import * as api from "./api.js";
 import { FILTERS, FILTER_LABEL, PERIODS, SORTS, SORT_LABEL, PRIORITIES, STATUS_CHOICES, queryFor, whoLabel, target, shortIdsIn, statusText, ago, count, issueBranch } from "./sentry.js";
@@ -10,6 +10,7 @@ import * as Places from "./places.js";
 import { Store } from "./store.js";
 import { agentArgv, agentName, askArgv } from "./agent.js";
 import { keyLabels } from "./kbd.js";
+import { linksFile } from "./links.js";
 
 const BASE = "mods/sentry";
 const ICON = `${BASE}/icons`;
@@ -56,7 +57,7 @@ export default class Sentry extends View {
     this.loading = new Set(); this.status = null; this.errors = [];
     this.connected = null; this.connecting = false;
     this.pending = new Map(); this.saveSeq = 0; this.saveCount = 0; this.saveChain = Promise.resolve(); this.saveErrors = [];
-    this.pop = null; this.popSel = 0; this.actionsOpen = false; this.picker = null; this.pick = null;
+    this.pop = null; this.popSel = 0; this.actionsOpen = false; this.picker = null;
     this.shortcuts = false; this.typing = false; this.composing = false; this.noteFor = null;
     this.openGroups = {}; this.crumbsAll = {}; this.repos = {}; this.askers = {};
     this.width = 1000;
@@ -283,10 +284,22 @@ export default class Sentry extends View {
     d.issue = this.overlay(d.issue);
     d.activity = [...(d.activity ?? []), ...(had?.activity ?? []).filter((a) => a.pending)];
     this.details[d.issue.shortId] = { ...d, found: had?.found ?? {} };
+    this.share(d.issue.shortId, d.issue.url, (d.external ?? []).map((x) => x.url));
     this.patchLists(d.issue.shortId, d.issue);
     this.remember();
     cx.notify();
     this.resolveFrames(cx, d.issue.shortId);
+  }
+
+  async share(id, url, links) {
+    const f = linksFile(`${home()}/.herdr/links`, id, "sentry", url, links);
+    if (!f) return;
+    try {
+      if (!this.linksDir) this.linksDir = exec("mkdir", ["-p", `${home()}/.herdr/links`]);
+      await this.linksDir;
+      const before = await readTextFile(f.path);
+      if (before !== f.text) await writeTextFile(f.path, f.text, before);
+    } catch {}
   }
 
   remember() {
@@ -575,7 +588,7 @@ export default class Sentry extends View {
     run("tab.new", { ...(space ? { space: space.id } : {}), name: `Code · ${f.path.split("/").pop()}`, mod: "code", props: { root: repo.folder, path: f.path, line: f.line ?? 1 } });
   }
 
-  closeMenus() { this.pop = null; this.actionsOpen = false; this.picker = null; this.pick = null; }
+  closeMenus() { this.pop = null; this.actionsOpen = false; this.picker = null; }
 
   openPop(which, cx) {
     this.pop = this.pop === which ? null : which;
@@ -685,61 +698,22 @@ export default class Sentry extends View {
     return this.prefix;
   }
 
-  work(issue, cx) {
-    if (!issue) return;
-    this.closeMenus();
-    const pick = this.pick = { issue, sel: 0, list: null };
-    cx.notify();
-    cx.spawn(async (cx) => {
-      await this.loadDetail(cx, issue.shortId);
-      const [repo, prefix] = await Promise.all([this.repoFor(issue.shortId).catch(() => null), this.branchPrefix()]);
-      if (this.pick !== pick) return;
-      pick.list = Places.choices(issue.shortId, repo, issueBranch(issue.shortId, prefix));
-      cx.notify();
-    });
-  }
-
-  startChoice(c, cx) {
-    const issue = this.pick?.issue;
-    if (!c || !issue) return;
-    this.say(`Starting ${this.agentName()} on ${issue.shortId}…`, cx);
-    cx.spawn(async (cx) => {
-      try {
-        const task = c.kind === "go" ? "" : await this.taskFor(issue, cx);
-        await Places.start(c, { name: issue.shortId, argv: agentArgv(this.config), task, worktreeMod: this.config.worktreeMod || null });
-        this.pick = null;
-        this.dismiss();
-      } catch (e) {
-        this.say(`Couldn't start ${this.agentName()}: ${e?.message ?? e}`, cx, "error");
-      }
-    });
-  }
-
   startWorktree(issue, cx) {
     if (!issue) return;
     this.closeMenus();
     this.say(`Opening New worktree for ${issue.shortId}…`, cx);
     cx.spawn(async (cx) => {
-      await this.loadDetail(cx, issue.shortId);
-      const [repo, prefix] = await Promise.all([this.repoFor(issue.shortId).catch(() => null), this.branchPrefix()]);
-      if (!repo) { this.say("No git repo: open Sentry from a repo, or set worktreeRepo in config.json", cx, "error"); return; }
-      this.pick = { issue };
-      this.startChoice({ kind: "worktree", folder: repo.folder, name: repo.name, branch: issueBranch(issue.shortId, prefix) }, cx);
+      try {
+        await this.loadDetail(cx, issue.shortId);
+        const [repo, prefix] = await Promise.all([this.repoFor(issue.shortId).catch(() => null), this.branchPrefix()]);
+        if (!repo) { this.say("No git repo: open Sentry from a repo, or set worktreeRepo in config.json", cx, "error"); return; }
+        const task = await this.taskFor(issue, cx);
+        await Places.worktree({ folder: repo.folder, branch: issueBranch(issue.shortId, prefix) }, { name: issue.shortId, argv: agentArgv(this.config), task, worktreeMod: this.config.worktreeMod || null });
+        this.dismiss();
+      } catch (e) {
+        this.say(`Couldn't start ${this.agentName()}: ${e?.message ?? e}`, cx, "error");
+      }
     });
-  }
-
-  pickKey(k, cx) {
-    const list = this.pick.list ?? [];
-    const n = list.length;
-    const mv = (d) => { if (n) this.pick.sel = Math.max(0, Math.min(n - 1, this.pick.sel + d)); };
-    const m = {
-      down: () => mv(1), up: () => mv(-1), "ctrl-n": () => mv(1), "ctrl-p": () => mv(-1), tab: () => mv(1), "shift-tab": () => mv(-1),
-      enter: () => this.startChoice(list[this.pick.sel], cx),
-      escape: () => { this.pick = null; }, q: () => { this.pick = null; },
-    };
-    if (/^[1-9]$/.test(k) && Number(k) <= n) m[k] = () => this.startChoice(list[Number(k) - 1], cx);
-    if (!m[k]) return false;
-    m[k](); cx.notify(); return true;
   }
 
   askerAlive(id) {
@@ -830,12 +804,11 @@ export default class Sentry extends View {
       if (k === "escape" || k === "down") { this.focusMain(); cx.notify(); cx.stop_propagation(); }
       return;
     }
-    if (this.pick) { if (this.pickKey(k, cx)) cx.stop_propagation(); return; }
     if (this.actionsOpen && k === "escape") { this.actionsOpen = false; cx.notify(); cx.stop_propagation(); return; }
     const common = {
       escape: () => this.back(cx), q: () => this.dismiss(), r: () => this.reload(cx),
       o: () => this.openUrl(issue?.url, cx), y: () => this.copy(issue?.url, "link", cx), i: () => this.copy(issue?.shortId, "id", cx),
-      c: () => this.work(issue, cx), k: () => this.ask(issue, cx), w: () => this.startWorktree(issue, cx),
+      k: () => this.ask(issue, cx), w: () => this.startWorktree(issue, cx),
       a: () => this.assignMe(issue, cx), "shift-a": () => this.openPicker("assign", cx), s: () => this.openPicker("status", cx),
       "shift-r": () => this.resolve(issue, cx), "shift-i": () => this.ignore(issue, cx),
     };
@@ -866,8 +839,8 @@ export default class Sentry extends View {
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } });
     const top = root.child(this.header(t)).when(this.saveErrors.length > 0, (el) => el.child(this.saveErrorBar(t)));
     if (this.connected === false) return top.child(this.connectView(t)).child(this.footer(t));
-    const body = this.pick ? this.pickView(t) : this.mode === "detail" ? this.detailView(t, this.shownId()) : this.listView(t);
-    return top.when(this.mode === "list" && !this.pick, (el) => el.child(this.listBar(t))).child(body).child(this.footer(t))
+    const body = this.mode === "detail" ? this.detailView(t, this.shownId()) : this.listView(t);
+    return top.when(this.mode === "list", (el) => el.child(this.listBar(t))).child(body).child(this.footer(t))
       .when(Boolean(this.pop), (el) => el.child(this.popView(t)))
       .when(this.shortcuts, (el) => el.child(this.shortcutsView(t)));
   }
@@ -983,10 +956,10 @@ export default class Sentry extends View {
     const list = this.popChoices();
     const sel = Math.min(this.popSel, Math.max(0, list.length - 1));
     const current = this.pop === "who" ? this.who : this.pop === "period" ? this.period : this.sort;
-    const panel = v_flex().w(this.pop === "who" ? 300 : 200).max_h(420).p(6).gap(1).rounded(10).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+    const panel = v_flex().w(this.pop === "who" ? 300 : 200).p(6).gap(1).rounded(10).border_1().border_color(t.border).bg(t.popover).shadow_lg()
       .when(this.pop === "who", (el) => el.child(h_flex().h(30).px(8).mb(2).gap(6).items_center().rounded(6).border_1().border_color(t.accent).bg(t.background)
         .child(svg(`${ICON}/search.svg`).size(12).text_color(t.dim)).child(Input.new(this.pickInput).flex_1().h_full().text_size(12.5))))
-      .child(v_flex().id("pop-list").min_h(0).overflow_y_scrollbar().children(list.map((r, n) => this.menuRow(t, `pop-${r.key}`, n === sel, (cx) => this.pickPop(r, cx))
+      .child(v_flex().id("pop-list").max_h(this.pop === "who" ? 360 : 400).gap(1).overflow_y_scrollbar().children(list.map((r, n) => this.menuRow(t, `pop-${r.key}`, n === sel, (cx) => this.pickPop(r, cx))
         .child(div().w(14).flex_none().text_size(11).text_color(t.dim).child(n < 9 ? String(n + 1) : ""))
         .child(div().flex_1().min_w(0).truncate().child(r.label))
         .when(r.key === current, (el) => el.child(div().text_size(11).text_color(t.accent).child("✓"))))));
@@ -1245,7 +1218,6 @@ export default class Sentry extends View {
         .child(btn("d-actions", "Actions  ▾", (cx) => { this.actionsOpen = !this.actionsOpen; this.picker = null; cx.notify(); })))
       .when(this.actionsOpen, (el) => el.child(v_flex().id("d-actions-menu").p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
         .child(item("worktree", `Start a new worktree with ${this.agentName()}`, "w", (cx) => this.startWorktree(issue, cx)))
-        .child(item("work", `Work with ${this.agentName()}…`, "c", (cx) => this.work(issue, cx)))
         .child(item("ask", `Ask ${this.agentName()}`, "k", (cx) => this.ask(issue, cx)))
         .child(item("resolve", "Resolve", "⇧R", (cx) => this.resolve(issue, cx)))
         .child(item("next", "Resolve in the next release", "", (cx) => this.setStatus(issue, STATUS_CHOICES.find((c) => c.key === "next"), cx)))
@@ -1281,38 +1253,13 @@ export default class Sentry extends View {
     return inline ? body.p(12).rounded(8).border_1().border_color(t.border) : body;
   }
 
-  pickView(t) {
-    const issue = this.pick.issue, list = this.pick.list;
-    const sel = Math.min(this.pick.sel, Math.max(0, (list?.length ?? 1) - 1));
-    const rows = (list ?? []).map((c, n) => {
-      const on = n === sel;
-      const [what, where, note] = c.kind === "go" ? ["Go to its tab", `${c.space.name} · ${c.tab.name}`, c.tab.working_since ? "agent working" : ""]
-        : c.kind === "worktree" ? ["New worktree", `${c.branch}  ←  ${tilde(c.folder)}`, this.config.worktreeMod ? "opens New worktree: pick a workflow there" : ""]
-        : [c.space.name || "Space", tilde(c.folder), "new tab"];
-      return h_flex().id(`pk-${n}`).h(40).px(12).gap(10).items_center().rounded(8).cursor_pointer()
-        .bg(on ? t.selected : t.popover).hover((s) => s.bg(on ? t.selected : t.hover))
-        .on_mouse_down("left", stop).on_click((_e, cx) => { if (on) this.startChoice(c, cx); else { this.pick.sel = n; cx.notify(); } })
-        .child(div().w(14).flex_none().text_size(11).text_color(t.dim).child(n < 9 ? String(n + 1) : ""))
-        .child(div().flex_none().font_semibold().child(what))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(where))
-        .when(Boolean(note), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(note)));
-    });
-    return v_flex().flex_1().min_h(0).w_full().p(16).gap(10)
-      .child(h_flex().gap(8).items_center()
-        .child(div().text_size(15).font_semibold().child(`Where should ${this.agentName()} work on ${issue.shortId}?`))
-        .when(!list, (el) => el.child(svg(`${ICON}/spinner.svg`).size(13).text_color(t.dim).spin(900)).child(div().text_size(11.5).text_color(t.dim).child("Finding the repo…"))))
-      .child(div().text_size(12).text_color(t.muted).truncate().child(issue.title))
-      .child(v_flex().id("pk-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar().children(rows))
-      .child(div().text_size(11.5).text_color(t.dim).child("1–9 or ↑↓ Enter · Esc back"));
-  }
-
   shortcutRows() {
     const agent = this.agentName();
     if (this.composing) return [["⌘↵", "Add the note"], ["⌥↵", `Ask ${agent} instead`], ["Esc", "Leave the note"]];
     const issue = [
       ["o", "Open in Sentry"], ["y", "Copy link"], ["i", "Copy id"],
       ["s", "Status"], ["⇧R", "Resolve"], ["⇧I", "Ignore until it escalates"], ["a", "Assign to me"], ["⇧A", "Assign to…"],
-      ["c", `Work with ${agent}…`], ["w", `New worktree with ${agent}`], ["k", `Ask ${agent}`],
+      ["w", `New worktree with ${agent}`], ["k", `Ask ${agent}`],
     ];
     if (this.mode === "detail") return [["Esc", "Back"], ...issue, ["p", "Priority"], ["m", "Add a note"], ["⇧L", "Link a Linear issue"], ["g", "Go to the agent's tab"], ["⌘R", "Refresh"], ["⌃/", "Shortcuts"]];
     return [["↑↓", "Move"], ["↵", "Open"], ["/", "Search, or paste an id or link"], ["1–4 · Tab", "Unresolved, For review, Escalating, Archived"],
