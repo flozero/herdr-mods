@@ -19,3 +19,6 @@ done
 hooks="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks"
 mkdir -p "$hooks"
 for h in "$here"/hooks/*.sh; do cp "$h" "$hooks/$(basename "$h")"; echo "  hook $(basename "$h") -> $hooks/$(basename "$h")"; done
+# The status line (wired in ~/.claude/settings.json, see skills/README.md).
+cp "$here/statusline/statusline.sh" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.sh"
+echo "  statusline.sh -> ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.sh"
