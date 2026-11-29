@@ -3,7 +3,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, run, focused, panes, spaces, terminals, exec, hc, home, appHome, nextCommand, window as appWindow } from "herdr";
+import { theme, props, closeOverlay, run, focused, panes, spaces, terminals, exec, hc, home, appHome, nextCommand, readTextFile, window as appWindow } from "herdr";
 import * as fs from "fs/promises";
 import * as api from "./api.js";
 import { isoDay, parseDay } from "./dates.js";
@@ -19,6 +19,7 @@ import { historyEntries, createdBy } from "./history.js";
 import { projectEvents } from "./activity.js";
 import { editPoint, mentionAt, rankPeople, insertMention } from "./mention.js";
 import { agentArgv, agentName, askArgv } from "./agent.js";
+import { linkedIssue } from "./links.js";
 
 const BASE = "mods/linear";
 const ICON = `${BASE}/icons`;
@@ -128,6 +129,7 @@ export default class Linear extends View {
     const opening = given ?? (props()?.open === "current" ? this.guessBranchIssue() : null);
     this.mode = opening ? "detail" : props()?.side ? "list" : "home"; // home | list | detail
     this.stack = opening ? [opening] : []; // issues followed through relations in the detail view
+    this.resolving = props()?.open === "current" && !opening;
     this.sc = {}; // issue id → the detail's scroll: offset, measured heights, outline state
     this.places = new Places();
     this.canWrite = false;
@@ -274,6 +276,7 @@ export default class Linear extends View {
       await this.prefetchDetails(cx);
       await this.places.scanAll();
     });
+    cx.timer.after(10000, (cx) => { if (this.resolving) { this.resolving = false; cx.notify(); } });
     cx.timer.every(2000, () => { STORE.flush(); });
     cx.timer.every(Math.max(10, this.config.refreshSeconds) * 1000, (cx) => { if (this.viewer) this.refresh(cx, false); });
     // Redraw once a second only while an issue tab has a working agent (the elapsed time).
@@ -1489,13 +1492,27 @@ export default class Linear extends View {
     return null;
   }
 
+  linksIo() {
+    const dir = `${home()}/.herdr/links`;
+    return {
+      list: async () => { const r = await exec("ls", ["-1", dir]).catch(() => null); return r?.code === 0 ? r.stdout.split("\n").filter(Boolean) : []; },
+      read: (name) => readTextFile(`${dir}/${name}`).catch(() => null),
+    };
+  }
+
   openCurrent(cx) {
     this.openedCurrent = true;
     const id = this.branchIssue();
-    if (id) { if (this.stack.length !== 1 || this.stack[0] !== id) this.openDetail(id, cx, true); return; }
+    if (id) { this.resolving = false; if (this.stack.length !== 1 || this.stack[0] !== id) this.openDetail(id, cx, true); return; }
     if (this.mode === "detail") { this.mode = "list"; this.stack = []; }
-    const place = this.origin ?? this.focusedPlace();
-    this.say(T().noBranchIssue(place.branch ?? place.cwd ?? "?"), cx);
+    const place = this.origin?.branch || this.origin?.cwd ? this.origin : this.focusedPlace();
+    cx.spawn(async (cx) => {
+      const linked = await linkedIssue(this.linksIo(), [place.branch, place.cwd?.split("/").pop(), place.watched, place.tab], this.teamKeys()).catch(() => null);
+      this.resolving = false;
+      if (linked) { if (this.stack.length !== 1 || this.stack[0] !== linked) this.openDetail(linked, cx, true); return; }
+      this.say(T().noBranchIssue(place.branch ?? place.cwd ?? "?"), cx);
+      cx.notify();
+    });
   }
 
   // Everything rows() reads. A render asks for the rows several times (selection, preview, list),
@@ -2114,6 +2131,8 @@ export default class Linear extends View {
     this.links = this.tabLinks();
     const top = (el) => el.child(this.header(t)).when(this.saveErrors.length > 0, (el) => el.child(this.saveErrorBar(t)));
     if (this.pick) return top(root).child(this.pickView(t)).child(this.footer(t));
+    if (this.resolving) return top(root).child(h_flex().flex_1().min_h(0).justify_center().items_center().gap(8).text_color(t.dim)
+      .child(svg(`${ICON}/spinner.svg`).size(13).spin(900)).child(T().loading)).child(this.footer(t));
     if (this.mode === "home") return top(root).child(this.homeView(t)).child(this.footer(t))
       .when(Boolean(this.creating), (el) => el.child(this.createView(t)))
       .when(Boolean(this.shortcuts), (el) => el.child(this.shortcutsView(t)));

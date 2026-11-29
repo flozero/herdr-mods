@@ -26,7 +26,7 @@ Linear issues in a Herdr window: your issues, saved views and projects, comments
 
 | macOS | Linux | |
 | --- | --- | --- |
-| `cmd-i` | `cmd-i`, or `ctrl-shift-i` | the issue of the focused tab (or the list) |
+| `cmd-i` | `cmd-i`, or `ctrl-shift-i` | the issue of the focused tab (or the list): its id in the branch, folder or tab name, else a Linear link shared for an id there (see Links) |
 | `cmd-shift-i` | `cmd-shift-i`, or `ctrl-alt-i` | open the window, on the home |
 | `cmd-r` | `cmd-r`, or `ctrl-r` | refresh, in the window |
 
@@ -69,6 +69,10 @@ Linear's public API (`api.linear.app/graphql`) refuses the MCP token, and has no
 - **Merge request status**: Linear's MR metadata (draft, review, conflicts) isn't there; an issue's MR shows as merged when the issue is completed, closed when it's canceled, open otherwise. It appears once the issue was opened.
 - **Reactions** on issues and comments, **sub-issue order**, **status colors** (taken from the status type) and **cycle numbers**.
 - **Your email** isn't needed anymore (`email` is ignored): the MCP knows who you are.
+
+## Links
+
+`~/.herdr/links/<ID>.json` holds the links of an item from another mod (`{ id, from, url, links }`), with no tie between the mods: the Sentry mod writes the linked issues of each issue it opens. When the branch, folder or tab names no Linear issue, `cmd-i` looks for a file whose id is in them, and opens the first Linear issue its links point to.
 
 ## Security
 
