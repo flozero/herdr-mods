@@ -31,6 +31,7 @@ import { props, settings, theme, readTextFile, writeTextFile as writeTextFile2, 
 import { Buffer } from "buffer";
 import * as fs2 from "fs/promises";
 import { projectOf, drawingsRoot } from "./mcp/where.mjs";
+import { lineWidth as excalifontWidth } from "./mcp/metrics.mjs";
 
 // node_modules/@excalidraw/math/dist/prod/index.js
 var y = 1e-4;
@@ -4359,7 +4360,7 @@ function transformFor(el, elementsMap, scale) {
 function piece(fill, width, color, dash, n, emit, loop = 0) {
   return { key: `${fill ? "F" : "S"}|${width.toFixed(3)}|${color}|${dash ? dash.join(",") : ""}|${loop}`, fill, width, color, dash, n, emit };
 }
-function drawablePieces(el, drawable, xf, scale) {
+function drawablePieces(el, drawable, xf, scale, head = false) {
   const out = [];
   if (!drawable?.sets) return out;
   for (const set of drawable.sets) {
@@ -4368,7 +4369,8 @@ function drawablePieces(el, drawable, xf, scale) {
     const color = toColor(outline ? drawable.options.stroke : drawable.options.fill ?? drawable.options.stroke, el.opacity);
     if (!color) continue;
     const width = fill ? 0 : (set.type === "fillSketch" ? drawable.options.fillWeight ?? el.strokeWidth / 2 : drawable.options.strokeWidth ?? el.strokeWidth) * scale;
-    const dash = outline ? dashFor(el)?.map((v2) => v2 * scale) ?? null : null;
+    // Arrowheads are drawn whole on a dashed arrow, as excalidraw.com does.
+    const dash = outline && !head ? dashFor(el)?.map((v2) => v2 * scale) ?? null : null;
     const loops = fill ? splitAtMoves(set.ops) : [set.ops];
     loops.forEach((ops, i) => out.push(piece(fill, width, color, dash, ops.length, (b) => {
       for (const op2 of ops) {
@@ -4453,12 +4455,12 @@ var FONTS = {
   3: "JetBrains Mono",
   // Cascadia; JetBrains Mono ships with Herdr
   5: "Excalifont",
-  6: "Helvetica Neue",
+  6: "Helvetica",
   // Nunito
   7: "Helvetica Neue",
   // Lilita One
-  8: "Comic Sans MS",
-  // Comic Shanns
+  8: "JetBrains Mono",
+  // Comic Shanns, Excalidraw's code font; JetBrains Mono ships with Herdr
   9: "Helvetica"
   // Liberation Sans
 };
@@ -4473,7 +4475,9 @@ function elementItem(el, elementsMap, scale, opts) {
   if (el.type === "text") {
     if (opts.hiddenText?.has(el.id)) return null;
     const color = toColor(el.strokeColor, el.opacity);
-    if (color) texts.push({ x: el.x, y: el.y, w: el.width, h: el.height, lines: String(el.text).split("\n"), fontSize: el.fontSize, lineHeight: el.lineHeight, font: fontName(el.fontFamily), color, align: el.textAlign });
+    const host = el.containerId ? elementsMap.get(el.containerId) : null;
+    const bg = host?.type === "arrow" ? toColor(opts.shapeConfig?.canvasBackgroundColor) ?? "#ffffff" : null;
+    if (color) texts.push({ x: el.x, y: el.y, w: el.width, h: el.height, lines: String(el.text).split("\n"), fontSize: el.fontSize, lineHeight: el.lineHeight, font: fontName(el.fontFamily), color, align: el.textAlign, bg });
   } else if (el.type === "freedraw") {
     const color = toColor(el.strokeColor, el.opacity);
     if (color && el.points.length) pieces.push(svgPiece(Wm(el), color, xf));
@@ -4492,7 +4496,7 @@ function elementItem(el, elementsMap, scale, opts) {
       shape = null;
     }
     const list = Array.isArray(shape) ? shape : shape ? [shape] : [];
-    for (const d of list) pieces.push(...drawablePieces(el, d, xf, scale));
+    list.forEach((d, i) => pieces.push(...drawablePieces(el, d, xf, scale, i > 0 && (el.type === "arrow" || el.type === "line"))));
     if (!list.length) pieces.push(boxPiece(el, "#868e96", xf, scale));
   }
   if (!pieces.length && !texts.length && !images.length) return null;
@@ -4894,15 +4898,18 @@ var Picker = class {
 
 // src/main.js
 var isWide = (c2) => c2 >= 4352 && c2 <= 4447 || c2 >= 11904 && c2 <= 42191 || c2 >= 44032 && c2 <= 55203 || c2 >= 63744 && c2 <= 64255 || c2 >= 65072 && c2 <= 65103 || c2 >= 65280 && c2 <= 65376 || c2 >= 65504 && c2 <= 65510 || c2 >= 127744 && c2 <= 129791;
-var lineWidth = (text, size) => {
+var approxWidth = (text, size, mono = false) => {
   let w3 = 0;
   for (const ch2 of text) {
     const c2 = ch2.codePointAt(0);
-    w3 += (isWide(c2) ? 1 : c2 === 32 ? 0.3 : 0.55) * size;
+    w3 += (isWide(c2) ? 1 : mono ? 0.6 : c2 === 32 ? 0.3 : 0.55) * size;
   }
   return w3;
 };
-Rx({ getLineWidth: (text, font) => lineWidth(text, parseFloat(font) || 20) });
+// Excalifont has real advance widths (the MCP server measures with the same table); other
+// families fall back to an estimate.
+var lineWidth = (text, size, font = "Excalifont") => /excalifont|virgil/i.test(font) ? excalifontWidth(text, size) : approxWidth(text, size, /mono|cascadia|comic shanns/i.test(font));
+Rx({ getLineWidth: (text, font) => lineWidth(text, parseFloat(font) || 20, String(font)) });
 var ICONS = "mods/excalidraw/icons";
 var TOOLS = [
   { id: "selection", key: "V or 1", title: "Select" },
@@ -4916,6 +4923,7 @@ var TOOLS = [
   { id: "text", key: "T or 8", title: "Text" },
   { id: "eraser", key: "E or 0", title: "Eraser" }
 ];
+var RESIZE_CURSOR = { nw: "nwse", se: "nwse", ne: "nesw", sw: "nesw", n: "ns", s: "ns", e: "ew", w: "ew" };
 var CONTAINERS = ["rectangle", "diamond", "ellipse"];
 var TOOL_KEYS = {
   v: "selection",
@@ -4940,7 +4948,28 @@ var TOOL_KEYS = {
 };
 var STROKES = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"];
 var BACKGROUNDS = ["transparent", "#ffc9c9", "#b2f2bb", "#a5d8ff", "#ffec99"];
+// excalidraw.com's whole palette, one hue per column: the stroke shade, then the background one.
+var PALETTE = [
+  ["#1e1e1e", "#ffffff"], ["#ffffff", "#f8f9fa"], ["#343a40", "#e9ecef"], ["#846358", "#eaddd7"], ["#e03131", "#ffc9c9"],
+  ["#c2255c", "#fcc2d7"], ["#9c36b5", "#eebefa"], ["#6741d9", "#d0bfff"], ["#1971c2", "#a5d8ff"], ["#0c8599", "#99e9f2"],
+  ["#099268", "#96f2d7"], ["#2f9e44", "#b2f2bb"], ["#f08c00", "#ffec99"], ["#e8590c", "#ffd8a8"]
+];
+var FONT_FAMILIES = [[5, "Hand-drawn", "\u270E"], [6, "Normal", "A"], [8, "Code", "</>"]];
+var OPACITIES = [20, 40, 60, 80, 100];
 var FONT_SIZES = [["S", 16], ["M", 20], ["L", 28], ["XL", 36]];
+// [value, glyph at the start of the arrow, glyph at its end, name]
+var ARROWHEADS = [
+  [null, "\u2014", "\u2014", "None"],
+  ["arrow", "\u2190", "\u2192", "Arrow"],
+  ["triangle", "\u25C0", "\u25B6", "Triangle"],
+  ["triangle_outline", "\u25C1", "\u25B7", "Triangle outline"],
+  ["circle", "\u25CF", "\u25CF", "Circle"],
+  ["circle_outline", "\u25CB", "\u25CB", "Circle outline"],
+  ["diamond", "\u25C6", "\u25C6", "Diamond"],
+  ["bar", "\u2502", "\u2502", "Bar"]
+];
+var LINEAR = ["arrow", "line"];
+var FILLABLE = ["rectangle", "diamond", "ellipse", "line", "freedraw"];
 var SELECTION = "#6965db";
 var HANDLE = 9;
 var UI = { surface: "#ffffff", border: "#e9ecef", swatchBorder: "#ced4da", foreground: "#1e1e1e", muted: "#868e96", selected: "#e0dfff", hover: "#f1f0ff" };
@@ -4961,6 +4990,18 @@ var rectPath = (x1, y1, x2, y22, width, dash) => {
   if (dash) b = b.dash_array(dash);
   return b.move_to(x1, y1).line_to(x2, y1).line_to(x2, y22).line_to(x1, y22).close().build();
 };
+/** `p` moved so the line from `from` is at a multiple of 15°, as Shift does on excalidraw.com. */
+var snapAngle = (from, p2) => {
+  const dx = p2.x - from.x, dy = p2.y - from.y;
+  const len = Math.hypot(dx, dy);
+  const step = Math.PI / 12;
+  const a = Math.round(Math.atan2(dy, dx) / step) * step;
+  return { x: from.x + len * Math.cos(a), y: from.y + len * Math.sin(a) };
+};
+var circlePath = (x2, y3, r, width) => {
+  const b = width ? PathBuilder2.stroke(width) : PathBuilder2.fill();
+  return b.move_to(x2 + r, y3).arc_to(r, r, 0, false, true, x2 - r, y3).arc_to(r, r, 0, false, true, x2 + r, y3).close().build();
+};
 var Excalidraw = class extends View {
   init(_props, cx) {
     this.focus = cx.focus_handle();
@@ -4969,7 +5010,12 @@ var Excalidraw = class extends View {
     this.scrollY = 0;
     this.size = null;
     this.tool = "selection";
-    this.style = { strokeColor: STROKES[0], backgroundColor: "transparent", fillStyle: "hachure", strokeWidth: 2, strokeStyle: "solid", roughness: 1, fontSize: 20 };
+    this.style = { strokeColor: STROKES[0], backgroundColor: "transparent", fillStyle: "hachure", strokeWidth: 2, strokeStyle: "solid", roughness: 1, opacity: 100, fontSize: 20, fontFamily: 5, textAlign: "left", verticalAlign: "middle", startArrowhead: null, endArrowhead: "arrow", arrowType: "round", edges: "round" };
+    this.bindHint = null;
+    this.multi = null;
+    this.hoverCursor = null;
+    this.moreColors = null;
+    this.toolLocked = localStorage.getItem("toolLocked") === "1";
     this.selected = /* @__PURE__ */ new Set();
     this.pointer = null;
     this.editing = null;
@@ -5449,7 +5495,9 @@ var Excalidraw = class extends View {
       if (d.kind === "path") return window.paint_path(d.path, d.color).absolute().top(0).left(0).size_full();
       if (d.kind === "image") return image(d.file).absolute().left(d.x * vz).top(d.y * vz).w(d.w * vz).h(d.h * vz);
       const lineHeight = d.fontSize * d.lineHeight * vz;
-      return div2().absolute().left(d.x * vz).top(d.y * vz).w(Math.max(d.w, 1) * vz).font_family(d.font).text_size(d.fontSize * vz).line_height(`${lineHeight}px`).text_color(d.color).whitespace_nowrap().children(d.lines.map((line) => {
+      let box = div2().absolute().left(d.x * vz).top(d.y * vz).w(Math.max(d.w, 1) * vz);
+      if (d.bg) box = box.bg(d.bg);
+      return box.font_family(d.font).text_size(d.fontSize * vz).line_height(`${lineHeight}px`).text_color(d.color).whitespace_nowrap().children(d.lines.map((line) => {
         const row = div2().w_full().h(lineHeight).child(line || " ");
         return d.align === "center" ? row.text_center() : d.align === "right" ? row.text_right() : row;
       }));
@@ -5469,7 +5517,23 @@ var Excalidraw = class extends View {
     const outline = (b, color, dash) => ({ kind: "path", color, path: rectPath((b[0] - pad) * s, (b[1] - pad) * s, (b[2] + pad) * s, (b[3] + pad) * s, 1.5, dash) });
     const selected = [...this.selected].map((id) => map.get(id)).filter(Boolean);
     const p2 = this.pointer;
-    if (!this.editing) {
+    const hint = this.bindHint ? map.get(this.bindHint) : null;
+    if (hint) {
+      const b = he2(hint, map), q3 = 5 / this.vz;
+      draw.push({ kind: "path", color: `${SELECTION}55`, path: rectPath((b[0] - q3) * s, (b[1] - q3) * s, (b[2] + q3) * s, (b[3] + q3) * s, 4, null) });
+    }
+    const linear = this.linearSelected();
+    if (!this.editing && linear && (!p2 || p2.mode === "point")) {
+      const r = 5 / this.vz;
+      for (const h2 of this.pointHandles(linear)) {
+        if (h2.kind === "mid") {
+          draw.push({ kind: "path", color: `${SELECTION}40`, path: circlePath(h2.x * s, h2.y * s, r * 0.8 * s, 0) });
+        } else {
+          draw.push({ kind: "path", color: "#ffffff", path: circlePath(h2.x * s, h2.y * s, r * s, 0) });
+          draw.push({ kind: "path", color: SELECTION, path: circlePath(h2.x * s, h2.y * s, r * s, 1.5) });
+        }
+      }
+    } else if (!this.editing) {
       for (const el of selected) draw.push(outline(he2(el, map), SELECTION, null));
       if (selected.length > 1) draw.push(outline(tt2(selected), SELECTION, [4, 4]));
       const box = this.handleBox();
@@ -5519,7 +5583,9 @@ var Excalidraw = class extends View {
       return root.child(div2().p(16).gap(8).text_size(13).text_color(t.foreground ?? "#1e1e1e").children(message.map((m) => div2().child(m))));
     }
     const bg = toColor(this.doc.appState.viewBackgroundColor) ?? "#ffffff";
-    const cursor = (el) => this.tool === "hand" || this.spaceDown ? el.cursor_grab() : this.tool === "text" ? el.cursor_text() : this.tool === "selection" ? el.cursor_default() : el.cursor_crosshair();
+    const hover = { move: (el) => el.cursor_move(), pointer: (el) => el.cursor_pointer(), nwse: (el) => el.cursor_nwse_resize(), nesw: (el) => el.cursor_nesw_resize(), ns: (el) => el.cursor_ns_resize(), ew: (el) => el.cursor_ew_resize() };
+    const dragging = this.pointer?.mode === "pan";
+    const cursor = (el) => this.tool === "hand" || this.spaceDown ? dragging ? el.cursor_grabbing() : el.cursor_grab() : this.tool === "text" ? el.cursor_text() : this.tool === "selection" ? (hover[this.hoverCursor] ?? ((x) => x.cursor_default()))(el) : el.cursor_crosshair();
     const canvas = cursor(div2().id("canvas").absolute().top(0).left(0).size_full().bg(bg).overflow_hidden()).on_mouse_down("left", (e4, cx) => this.onDown(e4, cx)).on_mouse_down("middle", (e4, cx) => this.onPanStart(e4, cx)).on_mouse_move((e4, cx) => this.onMove(e4, cx)).on_mouse_up("left", (e4, cx) => this.onUp(cx)).on_mouse_up("middle", (e4, cx) => this.onUp(cx)).on_scroll_wheel((e4, cx) => this.onWheel(e4, cx)).child(div2().absolute().left(this.scrollX * this.vz).top(this.scrollY * this.vz).size_full().children([...this.visibleLayerViews(), this.liveView, ...this.textEditor()])).child(this.emptyHint());
     return root.track_focus(this.focus).on_key_down((e4, cx) => this.onKey(e4, cx))
       .on_action("terminal.copy", (_e, cx) => { if (!this.editing && !this.renaming) this.copySelection(cx, false); })
@@ -5536,31 +5602,46 @@ var Excalidraw = class extends View {
     if (this.elements().length || this.editing || this.pointer) return div2();
     return div2().absolute().top(0).left(0).size_full().flex().flex_col().items_center().justify_center().gap(6).text_color(UI.muted).children([
       div2().text_size(16).child("Pick a tool above, then drag on the canvas"),
-      div2().text_size(12).child("R rectangle \xB7 O ellipse \xB7 A arrow \xB7 P draw \xB7 T text \u2014 double-click anywhere to write")
+      div2().text_size(12).child("R rectangle \xB7 O ellipse \xB7 A arrow \xB7 P draw \xB7 T text \u2014 double-click anywhere to write"),
+      div2().text_size(12).child("Click, click, click with the arrow or line for several points \xB7 Shift snaps angles \xB7 Alt-drag copies \xB7 Q keeps the tool")
     ]);
   }
+  /**
+   * A textarea laid exactly over where the text is drawn (same font, size, line height, no
+   * padding), as wide as what is typed: the element follows each keystroke, so the box, the
+   * container around it and any arrow bound to it grow with the text.
+   */
   textEditor() {
     if (!this.editing) return [];
     const el = this.scene.getElement(this.editing.id);
     if (!el) return [];
     const vz = this.vz;
     const container = el.containerId ? this.scene.getElement(el.containerId) : null;
+    const font = fontName(el.fontFamily);
+    const lh = el.fontSize * el.lineHeight;
+    const lines = this.editing.state.value().split("\n");
     let x2 = el.x;
-    let width = Math.max(el.width + el.fontSize * 2, 120);
-    let top = el.y;
+    let width = Math.max(...lines.map((l) => lineWidth(l, el.fontSize, font)), 0) + el.fontSize * 0.75;
+    let height = Math.max(lines.length, 1) * lh;
     if (container) {
-      const lines = this.editing.state.value().split("\n");
-      const textW = Math.max(...lines.map((l) => lineWidth(l, el.fontSize)), el.fontSize);
-      const textH = lines.length * el.fontSize * el.lineHeight;
-      width = Math.min(textW + el.fontSize, container.width);
-      x2 = container.x + (container.width - width) / 2;
-      top = container.y + Math.max(0, (container.height - textH) / 2) - 3 / vz;
+      let maxW = width;
+      try {
+        maxW = Je2(container, el);
+      } catch {}
+      width = Math.max(maxW, el.width, el.fontSize);
+      x2 = el.x + el.width / 2 - width / 2;
+      height = Math.max(el.height, lh);
     }
-    let editor = Textarea.new(this.editing.state).font_family(fontName(el.fontFamily)).text_size(el.fontSize * vz).text_color(toColor(el.strokeColor) ?? "#1e1e1e");
-    if (container) editor = editor.text_center();
-    return [div2().id("text-editor").absolute().left(x2 * vz).top(top * vz).w(width * vz).p(2).rounded(4).border(1).border_color(SELECTION).bg(`${SELECTION}0d`).key_context("ExcalidrawTextEditor").on_action("excalidraw_end_edit", (_e2, cx) => this.endEdit(cx, {})).on_key_down((e4, cx) => {
-      if (e4.key === "escape") this.endEdit(cx, {});
-    }).child(editor)];
+    let editor = Textarea.new(this.editing.state).p(0).border_0().rounded(0).bg("#00000000").font_family(font).text_size(el.fontSize * vz).line_height(`${lh * vz}px`).text_color(toColor(el.strokeColor) ?? "#1e1e1e");
+    if (el.textAlign === "center") editor = editor.text_center();
+    else if (el.textAlign === "right") editor = editor.text_right();
+    const pad = 4;
+    return [
+      div2().absolute().left(x2 * vz - pad).top(el.y * vz - pad).w(width * vz + pad * 2).h(height * vz + pad * 2).rounded(4).border(1).border_color(SELECTION).bg(`${SELECTION}0d`),
+      div2().id("text-editor").absolute().left(x2 * vz).top(el.y * vz).w(width * vz).key_context("ExcalidrawTextEditor").on_action("excalidraw_end_edit", (_e2, cx) => this.endEdit(cx, {})).on_key_down((e4, cx) => {
+        if (e4.key === "escape") this.endEdit(cx, {});
+      }).child(editor)
+    ];
   }
   button(id, label, active, t, onPress) {
     return div2().id(id).px(8).py(4).rounded(6).text_size(14).cursor_pointer().bg(active ? t.selected : "#00000000").text_color(t.foreground).hover((s) => s.bg(t.hover)).on_mouse_down("left", (e4, cx) => {
@@ -5574,32 +5655,113 @@ var Excalidraw = class extends View {
       cx.stop_propagation();
       this.setTool(it.id, cx);
     }).child(svg(`${ICONS}/${it.id}.svg`).size(18).text_color(active(it.id) ? SELECTION : t.foreground));
+    const lock = div2().id("tool-lock").w(34).h(30).flex().items_center().justify_center().rounded(6).cursor_pointer().tooltip(this.toolLocked ? "Tool stays after drawing \u2014 Q" : "Keep the tool after drawing \u2014 Q").bg(this.toolLocked ? t.selected : "#00000000").hover((s) => s.bg(t.hover)).on_mouse_down("left", (e4, cx) => {
+      cx.stop_propagation();
+      this.setToolLocked(!this.toolLocked, cx);
+    }).child(svg(`${ICONS}/${this.toolLocked ? "lock" : "unlock"}.svg`).size(16).text_color(this.toolLocked ? SELECTION : t.foreground));
     return div2().absolute().top(8).left(0).w_full().flex().justify_center().child(
-      div2().flex().gap(2).p(4).rounded(8).bg(t.surface).border(1).border_color(t.border).children(TOOLS.map(tool))
+      div2().flex().gap(2).p(4).rounded(8).bg(t.surface).border(1).border_color(t.border).children([lock, div2().w(1).h(22).mx(2).my(4).bg(t.border), ...TOOLS.map(tool)])
     );
+  }
+  /** A style property as the panel shows it, for an element or the defaults of the next shape. */
+  styleOf(el, prop) {
+    if (!el) return this.style[prop];
+    if (prop === "edges") return el.roundness ? "round" : "sharp";
+    if (prop === "arrowType") return el.elbowed ? "elbow" : el.roundness ? "round" : "sharp";
+    if (["fontSize", "fontFamily", "textAlign", "verticalAlign"].includes(prop)) {
+      const text = el.type === "text" ? el : Z2(el, this.map());
+      return text ? text[prop] : this.style[prop];
+    }
+    return el[prop] ?? null;
   }
   stylePanel(t) {
     const map = this.map();
     const selected = [...this.selected].map((id) => map.get(id)).filter(Boolean);
     const drawing = !["selection", "hand", "eraser"].includes(this.tool);
     if (!drawing && !selected.length) return div2();
-    const current = selected[0] ?? this.style;
-    const swatch = (prop, color) => div2().id(`${prop}-${color}`).w(20).h(20).rounded(4).cursor_pointer().border(current[prop] === color ? 2 : 1).border_color(current[prop] === color ? SELECTION : t.swatchBorder).bg(toColor(color) ?? "#ffffff").on_mouse_down("left", (e4, cx) => {
+    const first = selected[0] ?? null;
+    const types = selected.length ? selected.map((e4) => e4.type) : [this.tool];
+    const some = (list) => types.some((ty) => list.includes(ty));
+    const value = (prop) => this.styleOf(first, prop);
+    const swatch = (prop, color) => div2().id(`${prop}-${color}`).w(20).h(20).rounded(4).cursor_pointer().border(value(prop) === color ? 2 : 1).border_color(value(prop) === color ? SELECTION : t.swatchBorder).bg(toColor(color) ?? "#ffffff").tooltip(color).on_mouse_down("left", (e4, cx) => {
       cx.stop_propagation();
       this.applyStyle(prop, color, cx);
-    }).child(color === "transparent" ? div2().text_size(11).text_center().child("\u2205") : "");
-    const option = (prop, value, label) => this.button(`${prop}-${value}`, label, current[prop] === value, t, (cx) => this.applyStyle(prop, value, cx));
-    const row = (name, items) => div2().flex().flex_col().gap(4).child(div2().text_size(11).text_color(t.muted).child(name)).child(div2().flex().gap(4).children(items));
-    const hasText = selected.some((e4) => e4.type === "text" || Z2(e4, map)) || this.tool === "text";
-    const rows = [
-      row("Stroke", STROKES.map((c2) => swatch("strokeColor", c2))),
-      row("Background", BACKGROUNDS.map((c2) => swatch("backgroundColor", c2))),
-      row("Fill", [option("fillStyle", "hachure", "\u25A4"), option("fillStyle", "cross-hatch", "\u25A6"), option("fillStyle", "solid", "\u25A0")]),
-      row("Stroke width", [option("strokeWidth", 1, "\u2500"), option("strokeWidth", 2, "\u2501"), option("strokeWidth", 4, "\u25AC")]),
-      row("Stroke style", [option("strokeStyle", "solid", "\u2500\u2500"), option("strokeStyle", "dashed", "- -"), option("strokeStyle", "dotted", "\xB7\xB7\xB7")]),
-      row("Sloppiness", [option("roughness", 0, "0"), option("roughness", 1, "1"), option("roughness", 2, "2")])
-    ];
-    if (hasText) rows.push(row("Font size", FONT_SIZES.map(([label, size]) => this.button(`fontSize-${size}`, label, (selected.find((e4) => e4.type === "text")?.fontSize ?? this.style.fontSize) === size, t, (cx) => this.applyStyle("fontSize", size, cx)))));
+    }).child(color === "transparent" ? div2().text_size(11).text_center().child("∅") : "");
+    const more = (prop) => this.button(`${prop}-more`, "…", this.moreColors === prop, t, (cx) => {
+      this.moreColors = this.moreColors === prop ? null : prop;
+      cx.notify();
+    }).tooltip("More colors");
+    const colors = (prop, picks, shade) => {
+      const out = [div2().flex().gap(4).items_center().children([...picks.map((c2) => swatch(prop, c2)), more(prop)])];
+      if (this.moreColors === prop) out.push(div2().flex().flex_wrap().gap(4).w(7 * 24).children(PALETTE.map((pair) => swatch(prop, pair[shade]))));
+      return out;
+    };
+    const option = (prop, v2, label, tip) => {
+      const b = this.button(`${prop}-${v2}`, label, value(prop) === v2, t, (cx) => this.applyStyle(prop, v2, cx));
+      return tip ? b.tooltip(tip) : b;
+    };
+    const action = (id, label, tip, fn) => this.button(id, label, false, t, fn).tooltip(tip);
+    const row = (name, items) => div2().flex().flex_col().gap(4).child(div2().text_size(11).text_color(t.muted).child(name)).child(div2().flex().flex_wrap().gap(4).children(items));
+    const onlyText = types.every((ty) => ty === "text");
+    const textOf = (e4) => e4.type === "text" ? e4 : Z2(e4, map);
+    const hasText = selected.some(textOf) || this.tool === "text";
+    const bound = selected.some((e4) => textOf(e4)?.containerId);
+    const rows = [div2().flex().flex_col().gap(4).child(div2().text_size(11).text_color(t.muted).child("Stroke")).children(colors("strokeColor", STROKES, 0))];
+    if (some(FILLABLE)) {
+      rows.push(div2().flex().flex_col().gap(4).child(div2().text_size(11).text_color(t.muted).child("Background")).children(colors("backgroundColor", BACKGROUNDS, 1)));
+      // The fill style draws the background, so it only shows once there is one, as on excalidraw.com.
+      if (toColor(value("backgroundColor"))) rows.push(row("Fill", [option("fillStyle", "hachure", "▤", "Hachure"), option("fillStyle", "cross-hatch", "▦", "Cross-hatch"), option("fillStyle", "solid", "■", "Solid")]));
+    }
+    if (!onlyText) {
+      rows.push(
+        row("Stroke width", [option("strokeWidth", 1, "─", "Thin"), option("strokeWidth", 2, "━", "Bold"), option("strokeWidth", 4, "▬", "Extra bold")]),
+        row("Stroke style", [option("strokeStyle", "solid", "──", "Solid"), option("strokeStyle", "dashed", "- -", "Dashed"), option("strokeStyle", "dotted", "\xB7\xB7\xB7", "Dotted")]),
+        row("Sloppiness", [option("roughness", 0, "0", "Architect"), option("roughness", 1, "1", "Artist"), option("roughness", 2, "2", "Cartoonist")])
+      );
+    }
+    if (some(["rectangle", "diamond"])) rows.push(row("Edges", [option("edges", "sharp", "⌜", "Sharp"), option("edges", "round", "╭", "Round")]));
+    if (some(LINEAR)) {
+      const kinds = [option("arrowType", "sharp", "╱", "Sharp"), option("arrowType", "round", "∿", "Curved")];
+      if (some(["arrow"])) kinds.push(option("arrowType", "elbow", "┐", "Elbow"));
+      rows.push(row(some(["arrow"]) ? "Arrow type" : "Line type", kinds));
+    }
+    if (some(["arrow"])) {
+      const heads = (prop, side) => ARROWHEADS.map(([v2, start, end, name]) => option(prop, v2, side === "start" ? start : end, name));
+      rows.push(row("Start", heads("startArrowhead", "start")));
+      rows.push(row("End", heads("endArrowhead", "end")));
+      if (selected.some((e4) => e4.type === "arrow")) rows.push(row("", [action("swap-arrowheads", "⇄ Swap ends", "Swap the start and end arrowheads", (cx) => this.applyStyle("swapArrowheads", true, cx))]));
+    }
+    if (hasText) {
+      rows.push(row("Font family", FONT_FAMILIES.map(([v2, name, glyph]) => option("fontFamily", v2, glyph, name))));
+      rows.push(row("Font size", FONT_SIZES.map(([label, size]) => option("fontSize", size, label))));
+      rows.push(row("Text align", [option("textAlign", "left", "L", "Left"), option("textAlign", "center", "C", "Center"), option("textAlign", "right", "R", "Right")]));
+      if (bound) rows.push(row("Vertical align", [option("verticalAlign", "top", "T", "Top"), option("verticalAlign", "middle", "M", "Middle"), option("verticalAlign", "bottom", "B", "Bottom")]));
+    }
+    rows.push(row("Opacity", OPACITIES.map((o) => option("opacity", o, String(o), `${o}%`))));
+    if (selected.length) {
+      rows.push(row("Layers", [
+        action("layer-back", "⤓", "Send to back — Ctrl+Shift+[", ((cx) => this.reorder("back", cx))),
+        action("layer-backward", "↓", "Send backward — Ctrl+[", ((cx) => this.reorder("backward", cx))),
+        action("layer-forward", "↑", "Bring forward — Ctrl+]", ((cx) => this.reorder("forward", cx))),
+        action("layer-front", "⤒", "Bring to front — Ctrl+Shift+]", ((cx) => this.reorder("front", cx)))
+      ]));
+      if (this.units().length > 1) {
+        const al = (id, label, tip, how) => action(`align-${id}`, label, tip, (cx) => this.align(how, cx));
+        const items = [
+          al("left", "⇤", "Align left", "left"), al("hcenter", "↔", "Center horizontally", "hcenter"), al("right", "⇥", "Align right", "right"),
+          al("top", "⤒", "Align top", "top"), al("vcenter", "↕", "Center vertically", "vcenter"), al("bottom", "⤓", "Align bottom", "bottom")
+        ];
+        if (this.units().length > 2) items.push(al("hdist", "⫴", "Distribute horizontally", "hdist"), al("vdist", "☰", "Distribute vertically", "vdist"));
+        rows.push(row("Align", items));
+      }
+      const acts = [
+        action("duplicate", "⧉", "Duplicate — Ctrl+D", (cx) => this.duplicateSelection(cx)),
+        action("delete", "\u2715", "Delete — Delete", (cx) => this.deleteSelection(cx))
+      ];
+      if (selected.length > 1) acts.push(action("group", "▣", "Group — Ctrl+G", (cx) => this.group(cx)));
+      if (selected.some((e4) => e4.groupIds?.length)) acts.push(action("ungroup", "▢", "Ungroup — Ctrl+Shift+G", (cx) => this.ungroup(cx)));
+      rows.push(row("Actions", acts));
+    }
     if (this.panelCollapsed) {
       return div2().id("style-panel-open").absolute().top(60).left(8).px(10).py(5).rounded(8).cursor_pointer().text_size(12).bg(t.surface).border(1).border_color(t.border).text_color(t.foreground).hover((s) => s.bg(t.hover)).tooltip("Show the style panel").on_mouse_down("left", (e4, cx) => {
         cx.stop_propagation();
@@ -5613,7 +5775,13 @@ var Excalidraw = class extends View {
         this.setPanelCollapsed(true, cx);
       }).child("Hide")
     ]);
-    return div2().id("style-panel").absolute().top(60).left(8).flex().flex_col().gap(10).p(10).rounded(8).bg(t.surface).border(1).border_color(t.border).text_color(t.foreground).on_mouse_down("left", (e4, cx) => cx.stop_propagation()).children([header, ...rows]);
+    const maxH = Math.max(120, (this.size?.height ?? 800) / this.herdrZoom() - 110);
+    return div2().id("style-panel").absolute().top(60).left(8).w(212).max_h(maxH).overflow_y_scrollbar().flex().flex_col().gap(10).p(10).rounded(8).bg(t.surface).border(1).border_color(t.border).text_color(t.foreground).on_mouse_down("left", (e4, cx) => cx.stop_propagation()).on_scroll_wheel((e4, cx) => cx.stop_propagation()).children([header, ...rows]);
+  }
+  setToolLocked(locked, cx) {
+    this.toolLocked = locked;
+    localStorage.setItem("toolLocked", locked ? "1" : "0");
+    cx.notify();
   }
   setPanelCollapsed(collapsed, cx) {
     this.panelCollapsed = collapsed;
@@ -5645,6 +5813,7 @@ var Excalidraw = class extends View {
   // ---- tools and styles --------------------------------------------------------------
   setTool(tool, cx) {
     if (this.editing) this.endEdit(cx, {});
+    if (this.multi) this.finishMulti(cx);
     this.tool = tool;
     if (tool !== "selection") this.selected = /* @__PURE__ */ new Set();
     cx.notify(this.liveView);
@@ -5652,30 +5821,234 @@ var Excalidraw = class extends View {
   }
   newStyle(type) {
     const s = this.style;
-    const roundness = type === "rectangle" || type === "diamond" ? { type: tr.ADAPTIVE_RADIUS } : type === "arrow" || type === "line" ? { type: tr.PROPORTIONAL_RADIUS } : null;
-    return { strokeColor: s.strokeColor, backgroundColor: s.backgroundColor, fillStyle: s.fillStyle, strokeWidth: s.strokeWidth, strokeStyle: s.strokeStyle, roughness: s.roughness, opacity: 100, roundness };
+    const roundness = (type === "rectangle" || type === "diamond") && s.edges === "round" ? { type: tr.ADAPTIVE_RADIUS } : LINEAR.includes(type) && s.arrowType === "round" ? { type: tr.PROPORTIONAL_RADIUS } : null;
+    return { strokeColor: s.strokeColor, backgroundColor: s.backgroundColor, fillStyle: s.fillStyle, strokeWidth: s.strokeWidth, strokeStyle: s.strokeStyle, roughness: s.roughness, opacity: s.opacity ?? 100, roundness };
   }
   applyStyle(prop, value, cx) {
-    this.style[prop] = value;
+    if (prop !== "swapArrowheads") this.style[prop] = value;
     const map = this.map();
     const selected = [...this.selected].map((id) => map.get(id)).filter(Boolean);
     if (selected.length) {
       this.history.record(this.scene.getElementsIncludingDeleted());
       for (const el of selected) {
         const text = el.type === "text" ? el : Z2(el, map);
+        const set = (change) => this.scene.mutateElement(el, change);
         if (prop === "fontSize") {
           if (text) this.setTextSize(text, value);
-        } else if (prop === "strokeColor" && text && text !== el) {
-          this.scene.mutateElement(el, { strokeColor: value });
-          this.scene.mutateElement(text, { strokeColor: value });
-        } else if (el.type !== "text" || prop === "strokeColor") {
-          this.scene.mutateElement(el, { [prop]: value });
+        } else if (prop === "fontFamily" || prop === "textAlign" || prop === "verticalAlign") {
+          if (text && (prop !== "verticalAlign" || text.containerId)) this.setTextStyle(text, { [prop]: value, ...prop === "fontFamily" ? { lineHeight: gr(value) } : {} });
+        } else if (prop === "strokeColor" || prop === "opacity") {
+          set({ [prop]: value });
+          if (text && text !== el) this.scene.mutateElement(text, { [prop]: value });
+        } else if (prop === "startArrowhead" || prop === "endArrowhead") {
+          if (el.type === "arrow") set({ [prop]: value });
+        } else if (prop === "swapArrowheads") {
+          if (el.type === "arrow") set({ startArrowhead: el.endArrowhead ?? null, endArrowhead: el.startArrowhead ?? null });
+        } else if (prop === "edges") {
+          if (el.type === "rectangle" || el.type === "diamond") set({ roundness: value === "round" ? { type: tr.ADAPTIVE_RADIUS } : null });
+        } else if (prop === "arrowType") {
+          if (LINEAR.includes(el.type)) this.setArrowType(el, value);
+        } else if (el.type !== "text") {
+          set({ [prop]: value });
         }
+        // Excalidraw caches each element's drawn shape and only forgets it when the geometry
+        // changes; a style change made in place has to drop it or the old look stays.
+        be2.delete(el);
       }
+      this.syncArrows(selected, false);
       this.rebuild(cx);
       this.markDirty();
     }
     cx.notify();
+  }
+  /** Sharp, curved or elbow (routed around shapes in right angles, arrows only). */
+  setArrowType(el, type) {
+    const ends = [el.points[0], el.points[el.points.length - 1]].map((q3) => [...q3]);
+    if (type === "elbow") {
+      if (el.type !== "arrow" || el.elbowed) return;
+      const map = this.map();
+      const from = el.startBinding ? map.get(el.startBinding.elementId) ?? null : null;
+      const to = el.endBinding ? map.get(el.endBinding.elementId) ?? null : null;
+      Tr2(el, null, null, this.scene);
+      this.scene.mutateElement(el, { elbowed: true, roundness: null, fixedSegments: null, startIsSpecial: false, endIsSpecial: false });
+      // Routing runs on a point or binding change of an elbow arrow, and an elbow binding holds
+      // the fixed point on the shape it leaves from: bind again, then lay it out.
+      this.scene.mutateElement(el, { points: ends });
+      if (from || to) Tr2(el, from, to, this.scene);
+    } else {
+      const roundness = type === "round" ? { type: tr.PROPORTIONAL_RADIUS } : null;
+      if (!el.elbowed) return void this.scene.mutateElement(el, { roundness });
+      const map = this.map();
+      const from = el.startBinding ? map.get(el.startBinding.elementId) ?? null : null;
+      const to = el.endBinding ? map.get(el.endBinding.elementId) ?? null : null;
+      Tr2(el, null, null, this.scene);
+      // Off elbow first: a point change of an elbow arrow would be routed again.
+      this.scene.mutateElement(el, { elbowed: false, fixedSegments: null, roundness });
+      this.scene.mutateElement(el, { points: ends });
+      if (from || to) {
+        Tr2(el, from, to, this.scene);
+        for (const shape of new Set([from, to])) if (shape) Xe2(shape, this.scene);
+      }
+    }
+  }
+  /** Font family or alignment of a text element, refitted to it (and its container). */
+  setTextStyle(text, change) {
+    const container = text.containerId ? this.scene.getElement(text.containerId) : null;
+    this.scene.mutateElement(text, change);
+    if (container) ga(text, container, this.scene);
+    else this.scene.mutateElement(text, OP(text, null, this.map()));
+  }
+  // ---- arranging -----------------------------------------------------------------------
+  deleteSelection(cx) {
+    if (!this.selected.size) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    this.deleteIds(new Set(this.selected));
+    this.markDirty();
+    this.rebuild(cx);
+  }
+  /** What moves as one when aligning: each outermost group, or a lone element, with its label. */
+  units() {
+    const map = this.map();
+    const seen = new Map();
+    for (const id of this.selected) {
+      const el = map.get(id);
+      if (!el || el.type === "text" && el.containerId) continue;
+      const key = el.groupIds?.[el.groupIds.length - 1] ?? el.id;
+      if (!seen.has(key)) seen.set(key, []);
+      seen.get(key).push(el);
+    }
+    return [...seen.values()].map((els) => {
+      const all = [...this.withBoundText(new Set(els.map((e4) => e4.id)))].map((id) => map.get(id)).filter(Boolean);
+      return { els: all, box: tt2(els) };
+    });
+  }
+  shiftUnit(unit, dx, dy) {
+    if (!dx && !dy) return;
+    for (const el of unit.els) this.scene.mutateElement(el, { x: el.x + dx, y: el.y + dy });
+  }
+  align(how, cx) {
+    const units = this.units();
+    if (units.length < 2) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    const all = tt2(units.flatMap((u2) => u2.els));
+    if (how === "hdist" || how === "vdist") {
+      const h2 = how === "hdist";
+      const [lo, hi] = h2 ? [0, 2] : [1, 3];
+      const sorted = [...units].sort((a, b) => (a.box[lo] + a.box[hi]) - (b.box[lo] + b.box[hi]));
+      const sizes = sorted.reduce((sum, u2) => sum + u2.box[hi] - u2.box[lo], 0);
+      const gap = (all[hi] - all[lo] - sizes) / (sorted.length - 1);
+      let at = all[lo];
+      for (const u2 of sorted) {
+        this.shiftUnit(u2, h2 ? at - u2.box[lo] : 0, h2 ? 0 : at - u2.box[lo]);
+        at += u2.box[hi] - u2.box[lo] + gap;
+      }
+    } else {
+      for (const u2 of units) {
+        const [x1, y1, x2, y2] = u2.box;
+        const dx = how === "left" ? all[0] - x1 : how === "right" ? all[2] - x2 : how === "hcenter" ? (all[0] + all[2]) / 2 - (x1 + x2) / 2 : 0;
+        const dy = how === "top" ? all[1] - y1 : how === "bottom" ? all[3] - y2 : how === "vcenter" ? (all[1] + all[3]) / 2 - (y1 + y2) / 2 : 0;
+        this.shiftUnit(u2, dx, dy);
+      }
+    }
+    this.syncArrows(units.flatMap((u2) => u2.els), false);
+    this.markDirty();
+    this.rebuild(cx);
+  }
+  group(cx) {
+    const ids = this.withBoundText(this.selected);
+    if (this.units().length < 2) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    const gid = Math.random().toString(36).slice(2, 12);
+    for (const id of ids) {
+      const el = this.scene.getElement(id);
+      if (el) this.scene.mutateElement(el, { groupIds: [...el.groupIds ?? [], gid] });
+    }
+    this.markDirty();
+    this.rebuild(cx);
+  }
+  ungroup(cx) {
+    const ids = this.withBoundText(this.selected);
+    const map = this.map();
+    const outer = new Set([...ids].map((id) => map.get(id)?.groupIds?.at(-1)).filter(Boolean));
+    if (!outer.size) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    for (const id of ids) {
+      const el = map.get(id);
+      if (el?.groupIds?.length && outer.has(el.groupIds.at(-1))) this.scene.mutateElement(el, { groupIds: el.groupIds.slice(0, -1) });
+    }
+    this.markDirty();
+    this.rebuild(cx);
+  }
+  /** Back, backward, forward or front: labels stay just above their shape. */
+  reorder(where, cx) {
+    const ids = this.withBoundText(this.selected);
+    if (!ids.size) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    const all = this.scene.getElementsIncludingDeleted();
+    const live = all.filter((e4) => !e4.isDeleted);
+    const picked = live.filter((e4) => ids.has(e4.id));
+    const rest = live.filter((e4) => !ids.has(e4.id));
+    let next;
+    if (where === "front") next = [...rest, ...picked];
+    else if (where === "back") next = [...picked, ...rest];
+    else {
+      const map = this.map();
+      const overlapsPicked = (e4) => {
+        const b = he2(e4, map);
+        return picked.some((q3) => overlaps(he2(q3, map), b));
+      };
+      // One step past the nearest overlapping element above (or below), as excalidraw.com does.
+      const idx = live.map((e4, i) => ids.has(e4.id) ? i : -1).filter((i) => i >= 0);
+      if (where === "forward") {
+        const top = Math.max(...idx);
+        let k = live.findIndex((e4, i) => i > top && !ids.has(e4.id) && !(e4.type === "text" && e4.containerId) && overlapsPicked(e4));
+        if (k < 0) k = live.findIndex((e4, i) => i > top && !ids.has(e4.id));
+        if (k < 0) next = live;
+        else {
+          while (live[k + 1]?.type === "text" && live[k + 1].containerId === live[k].id) k++;
+          const above = live.slice(0, k + 1).filter((e4) => !ids.has(e4.id));
+          next = [...above, ...picked, ...live.slice(k + 1).filter((e4) => !ids.has(e4.id))];
+        }
+      } else {
+        const bottom = Math.min(...idx);
+        let k = -1;
+        for (let i = bottom - 1; i >= 0; i--) if (!ids.has(live[i].id) && !(live[i].type === "text" && live[i].containerId) && overlapsPicked(live[i])) { k = i; break; }
+        if (k < 0) for (let i = bottom - 1; i >= 0; i--) if (!ids.has(live[i].id) && !(live[i].type === "text" && live[i].containerId)) { k = i; break; }
+        if (k < 0) next = live;
+        else next = [...live.slice(0, k).filter((e4) => !ids.has(e4.id)), ...picked, ...live.slice(k).filter((e4) => !ids.has(e4.id))];
+      }
+    }
+    const ordered = [...next, ...all.filter((e4) => e4.isDeleted)];
+    ui(ordered, Bo(picked));
+    this.scene.replaceAllElements(ordered);
+    this.markDirty();
+    this.rebuild(cx);
+  }
+  /** Mirrors the selection across its middle (Shift+H) or its horizon (Shift+V). */
+  flip(horizontal, cx) {
+    const map = this.map();
+    const els = [...this.withBoundText(this.selected)].map((id) => map.get(id)).filter((e4) => e4 && !(e4.type === "text" && e4.containerId));
+    if (!els.length) return;
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    const [x1, y1, x2, y2] = tt2(els);
+    const c2 = horizontal ? x1 + x2 : y1 + y2;
+    const ids = new Set(els.map((e4) => e4.id));
+    const keep = (b) => b && ids.has(b.elementId) ? "keep" : null;
+    for (const el of els) if (el.type === "arrow" && (el.startBinding || el.endBinding)) Tr2(el, keep(el.startBinding), keep(el.endBinding), this.scene);
+    for (const el of els) {
+      const change = {};
+      if (el.points) {
+        change.points = el.points.map(([px3, py3]) => horizontal ? [-px3, py3] : [px3, -py3]);
+        if (horizontal) change.x = c2 - el.x;
+        else change.y = c2 - el.y;
+      } else if (horizontal) change.x = c2 - el.x - el.width;
+      else change.y = c2 - el.y - el.height;
+      this.scene.mutateElement(el, change);
+      be2.delete(el);
+    }
+    this.syncArrows(els, false);
+    this.markDirty();
+    this.rebuild(cx);
   }
   setTextSize(text, fontSize) {
     const container = text.containerId ? this.scene.getElement(text.containerId) : null;
@@ -5754,6 +6127,7 @@ var Excalidraw = class extends View {
     if (this.pointer) this.onUp(cx);
     if (!e4.local_position) return;
     const p2 = this.toScene(e4.local_position);
+    if (this.multi) return this.multiClick(e4, p2, cx);
     const tool = this.spaceDown ? "hand" : this.tool;
     if (tool === "hand") return this.onPanStart(e4, cx);
     if (tool === "selection") return this.selectDown(e4, p2, cx);
@@ -5767,7 +6141,7 @@ var Excalidraw = class extends View {
     this.history.record(this.scene.getElementsIncludingDeleted());
     const base = { x: p2.x, y: p2.y, ...this.newStyle(tool) };
     let el;
-    if (tool === "arrow") el = Gc({ type: "arrow", ...base, points: [[0, 0], [0, 0]], startArrowhead: null, endArrowhead: "arrow" });
+    if (tool === "arrow") el = Gc({ type: "arrow", ...base, points: [[0, 0], [0, 0]], startArrowhead: this.style.startArrowhead, endArrowhead: this.style.endArrowhead, elbowed: this.style.arrowType === "elbow", ...this.style.arrowType === "elbow" ? { roundness: null } : {} });
     else if (tool === "line") el = RP({ type: "line", ...base, points: [[0, 0], [0, 0]] });
     else if (tool === "freedraw") el = kP({ type: "freedraw", ...base, roundness: null, points: [[0, 0]], simulatePressure: true });
     else el = ns2({ type: tool, ...base, width: 0, height: 0 });
@@ -5783,7 +6157,7 @@ var Excalidraw = class extends View {
   }
   handleBox() {
     const els = this.resizable();
-    if (!els) return null;
+    if (!els || this.linearSelected()) return null;
     const b = els.length === 1 ? he2(els[0], this.map()) : tt2(els);
     const pad = 6 / this.vz;
     return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
@@ -5798,6 +6172,111 @@ var Excalidraw = class extends View {
     const reach = HANDLE / this.vz;
     return this.handles(box).find(([, hx, hy]) => Math.abs(p2.x - hx) <= reach && Math.abs(p2.y - hy) <= reach)?.[0] ?? null;
   }
+  /** The arrow or line when it is the only thing selected: it is edited by its points. */
+  linearSelected() {
+    if (this.selected.size !== 1) return null;
+    const el = this.map().get([...this.selected][0]);
+    return el && LINEAR.includes(el.type) && !el.locked && !el.angle ? el : null;
+  }
+  /** Each point of a linear element, and the middle of each segment (dragging one adds a bend). */
+  pointHandles(el) {
+    const out = el.points.map(([px3, py3], i) => ({ kind: "point", i, x: el.x + px3, y: el.y + py3 }));
+    // An elbow arrow is routed between its two ends: only those are handles.
+    if (el.elbowed) return [out[0], out[out.length - 1]];
+    for (let i = 0; i < el.points.length - 1; i++) {
+      const [ax, ay] = el.points[i], [bx, by] = el.points[i + 1];
+      if (Math.hypot(bx - ax, by - ay) * this.vz < 40) continue;
+      out.push({ kind: "mid", i: i + 1, x: el.x + (ax + bx) / 2, y: el.y + (ay + by) / 2 });
+    }
+    return out;
+  }
+  pointHandleAt(p2) {
+    const el = this.linearSelected();
+    if (!el) return null;
+    const reach = HANDLE / this.vz;
+    const near = this.pointHandles(el).filter((h2) => Math.hypot(p2.x - h2.x, p2.y - h2.y) <= reach);
+    return near.find((h2) => h2.kind === "point") ?? near[0] ?? null;
+  }
+  /** The shape an arrow end at `p` would bind to, as excalidraw.com finds it. */
+  bindTargetAt(p2, arrow) {
+    const label = Z2(arrow, this.map())?.id;
+    const others = this.elements().filter((e4) => e4.id !== arrow.id && e4.id !== label);
+    try {
+      return Wt({ x: p2.x, y: p2.y }, others, this.map(), { value: this.vz }, true) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  /** What draws live while `ids` change: them, the arrows bound to them, and those arrows' labels. */
+  liveSet(ids) {
+    const map = this.map();
+    const live = new Set(ids);
+    for (const id of ids) for (const b of map.get(id)?.boundElements ?? []) {
+      if (b.type !== "arrow") continue;
+      live.add(b.id);
+      const label = Z2(map.get(b.id) ?? null, map);
+      if (label) live.add(label.id);
+    }
+    return live;
+  }
+  /** Bound arrows follow `moved`, and every label sits back on its arrow. */
+  syncArrows(moved, drag = true) {
+    for (const el of moved) if (el.boundElements?.some((b) => b.type === "arrow")) Xe2(el, this.scene, { simultaneouslyUpdated: moved });
+    const map = this.map();
+    const arrows = new Set();
+    for (const el of moved) {
+      if (el.type === "arrow") arrows.add(el);
+      for (const b of el.boundElements ?? []) if (b.type === "arrow" && map.get(b.id)) arrows.add(map.get(b.id));
+    }
+    for (const a of arrows) {
+      const label = Z2(a, map);
+      if (label && !label.isDeleted) this.scene.mutateElement(label, xa(a, label, map), drag ? { informMutation: false, isDragging: true } : void 0);
+    }
+  }
+  startPointDrag(h2, cx) {
+    const el = this.linearSelected();
+    this.history.record(this.scene.getElementsIncludingDeleted());
+    let index = h2.i;
+    if (h2.kind === "mid") {
+      const points = el.points.map((q3) => [...q3]);
+      points.splice(index, 0, [h2.x - el.x, h2.y - el.y]);
+      this.scene.mutateElement(el, { points });
+    }
+    const end = el.type === "arrow" && (index === 0 || index === el.points.length - 1) ? index === 0 ? "start" : "end" : null;
+    if (end) Tr2(el, end === "start" ? null : "keep", end === "end" ? null : "keep", this.scene);
+    this.active = this.liveSet([el.id]);
+    const label = Z2(el, this.map());
+    if (label) this.active.add(label.id);
+    this.pointer = { mode: "point", id: el.id, index, end };
+    this.rebuild(cx);
+  }
+  movePoint(p2, cx, shift = false) {
+    const ptr = this.pointer;
+    const el = this.scene.getElement(ptr.id);
+    if (!el) return;
+    const near = el.points[ptr.index - 1] ?? el.points[ptr.index + 1];
+    if (shift && near && !el.elbowed) p2 = snapAngle({ x: el.x + near[0], y: el.y + near[1] }, p2);
+    this.bindHint = ptr.end ? this.bindTargetAt(p2, el)?.id ?? null : null;
+    Y3.movePoints(el, this.scene, /* @__PURE__ */ new Map([[ptr.index, { point: [p2.x - el.x, p2.y - el.y], isDragging: true }]]));
+    this.syncArrows([el]);
+    cx.notify(this.liveView);
+  }
+  finishPoint(ptr, cx) {
+    const el = this.scene.getElement(ptr.id);
+    this.bindHint = null;
+    if (el && ptr.end) {
+      const [px3, py3] = el.points[ptr.end === "start" ? 0 : el.points.length - 1];
+      const target = this.bindTargetAt({ x: el.x + px3, y: el.y + py3 }, el);
+      Tr2(el, ptr.end === "start" ? target : "keep", ptr.end === "end" ? target : "keep", this.scene);
+      const key = ptr.end === "start" ? "startBinding" : "endBinding";
+      if (el[key]) this.scene.mutateElement(el, { [key]: { ...el[key], gap: 4 } });
+      if (target) Xe2(target, this.scene);
+    }
+    if (el) this.syncArrows([el], false);
+    this.active = /* @__PURE__ */ new Set();
+    this.markDirty();
+    this.rebuild(cx);
+  }
   startResize(handle, cx) {
     const els = this.resizable();
     const pad = 6 / this.vz;
@@ -5805,9 +6284,7 @@ var Excalidraw = class extends View {
     const b = els.length === 1 ? he2(els[0], map) : tt2(els);
     this.history.record(this.scene.getElementsIncludingDeleted());
     const ids = this.withBoundText(new Set(els.map((el) => el.id)));
-    const live = new Set(ids);
-    for (const id of ids) for (const bound of map.get(id)?.boundElements ?? []) if (bound.type === "arrow") live.add(bound.id);
-    this.active = live;
+    this.active = this.liveSet(ids);
     this.pointer = { mode: "resize", handle, box: b, pad, items: els.map((el) => ({ id: el.id, x: el.x, y: el.y, width: el.width, height: el.height, points: el.points ? el.points.map((q3) => [...q3]) : null, fontSize: el.fontSize })) };
     this.rebuild(cx);
   }
@@ -5841,15 +6318,17 @@ var Excalidraw = class extends View {
         if (text) ga(text, el, this.scene);
       }
     }
-    for (const el of moved) if (el.boundElements?.some((b) => b.type === "arrow")) Xe2(el, this.scene, { simultaneouslyUpdated: moved });
+    this.syncArrows(moved);
     cx.notify(this.liveView);
   }
   selectDown(e4, p2, cx) {
+    const point = !e4.modifiers?.shift && e4.click_count < 2 ? this.pointHandleAt(p2) : null;
+    if (point) return this.startPointDrag(point, cx);
     const handle = !e4.modifiers?.shift && e4.click_count < 2 ? this.handleAt(p2) : null;
     if (handle) return this.startResize(handle, cx);
     let hit = this.hit(p2);
     if (e4.click_count >= 2) {
-      if (hit?.type === "text") return this.startText(p2, hit, cx);
+      if (hit?.type === "text" || hit?.type === "arrow") return this.startText(p2, hit, cx);
       const container = hit && CONTAINERS.includes(hit.type) ? hit : this.containerAt(p2);
       if (container) return this.startText(p2, container, cx);
       if (!hit) return this.startText(p2, null, cx);
@@ -5877,8 +6356,17 @@ var Excalidraw = class extends View {
   }
   onMove(e4, cx) {
     const ptr = this.pointer;
-    if (!ptr || !e4.local_position) return;
+    if (!e4.local_position) return;
     const p2 = this.toScene(e4.local_position);
+    if (!ptr) {
+      if (this.multi) return this.multiMove(p2, e4.modifiers?.shift, cx);
+      const cursor = this.hoverAt(p2);
+      if (cursor !== this.hoverCursor) {
+        this.hoverCursor = cursor;
+        cx.notify();
+      }
+      return;
+    }
     if (ptr.mode === "pan") {
       const s = this.scale();
       this.scrollX = ptr.scroll[0] + (e4.local_position.x - ptr.start.x) / s;
@@ -5896,23 +6384,31 @@ var Excalidraw = class extends View {
       cx.notify(this.liveView);
       return;
     }
-    if (ptr.mode === "move") return this.moveSelection(p2, cx);
+    if (ptr.mode === "move") return this.moveSelection(p2, cx, e4.modifiers?.alt);
     if (ptr.mode === "resize") return this.resizeSelection(p2, e4.modifiers?.shift, cx);
+    if (ptr.mode === "point") return this.movePoint(p2, cx, e4.modifiers?.shift);
     if (ptr.mode === "create") return this.resizeNew(p2, e4.modifiers?.shift, cx);
   }
   eraseAt(p2) {
     const hit = this.hit(p2);
     if (hit) for (const id of this.groupOf(hit)) this.pointer.ids.add(id);
   }
-  moveSelection(p2, cx) {
+  moveSelection(p2, cx, alt = false) {
     const ptr = this.pointer;
     const dx = p2.x - ptr.last.x;
     const dy = p2.y - ptr.last.y;
     if (!dx && !dy) return;
-    const map = this.map();
+    let map = this.map();
     if (!ptr.started) {
       ptr.started = true;
       this.history.record(this.scene.getElementsIncludingDeleted());
+      if (alt) {
+        // Alt-drag leaves the selection where it was and drags a copy of it.
+        const copies = this.clone(this.copied(), 0);
+        this.scene.insertElements(copies);
+        this.selected = new Set(copies.filter((el) => !(el.type === "text" && el.containerId)).map((el) => el.id));
+        map = this.map();
+      }
       ptr.ids = this.withBoundText(this.selected);
       for (const id of ptr.ids) {
         const el = map.get(id);
@@ -5921,14 +6417,12 @@ var Excalidraw = class extends View {
           Tr2(el, keep(el.startBinding), keep(el.endBinding), this.scene);
         }
       }
-      const live = new Set(ptr.ids);
-      for (const id of ptr.ids) for (const b of map.get(id)?.boundElements ?? []) if (b.type === "arrow") live.add(b.id);
-      this.active = live;
+      this.active = this.liveSet(ptr.ids);
       this.rebuild(cx);
     }
     const moving = [...ptr.ids].map((id) => map.get(id)).filter(Boolean);
     for (const el of moving) this.scene.mutateElement(el, { x: el.x + dx, y: el.y + dy }, { informMutation: false, isDragging: true });
-    for (const el of moving) if (el.boundElements?.some((b) => b.type === "arrow")) Xe2(el, this.scene, { simultaneouslyUpdated: moving });
+    this.syncArrows(moving);
     ptr.last = p2;
     cx.notify(this.liveView);
   }
@@ -5945,7 +6439,9 @@ var Excalidraw = class extends View {
       const ys2 = points.map((q3) => q3[1]);
       this.scene.mutateElement(el, { points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys2) - Math.min(...ys2) }, { informMutation: false, isDragging: true });
     } else if (el.type === "arrow" || el.type === "line") {
+      if (square) ({ x: dx, y: dy } = snapAngle({ x: 0, y: 0 }, { x: dx, y: dy }));
       this.scene.mutateElement(el, { points: [[0, 0], [dx, dy]], width: Math.abs(dx), height: Math.abs(dy) }, { informMutation: false, isDragging: true });
+      if (el.type === "arrow") this.bindHint = this.bindTargetAt({ x: o.x + dx, y: o.y + dy }, el)?.id ?? null;
     } else {
       if (square) {
         const m = Math.max(Math.abs(dx), Math.abs(dy));
@@ -5985,6 +6481,7 @@ var Excalidraw = class extends View {
       this.rebuild(cx);
       return;
     }
+    if (ptr.mode === "point") return this.finishPoint(ptr, cx);
     if (ptr.mode === "resize") {
       this.active = /* @__PURE__ */ new Set();
       this.rebuild(cx);
@@ -6002,31 +6499,92 @@ var Excalidraw = class extends View {
     if (ptr.mode === "create") this.finishNew(ptr, cx);
   }
   finishNew(ptr, cx) {
-    const map = this.map();
     const el = this.scene.getElement(ptr.id);
     this.active = /* @__PURE__ */ new Set();
+    this.bindHint = null;
+    if (el && LINEAR.includes(el.type) && !el.elbowed && Math.hypot(el.width, el.height) < 3) {
+      // A click without a drag: each next click adds a point, Enter, Esc or a double-click ends.
+      this.multi = { id: el.id };
+      this.active = /* @__PURE__ */ new Set([el.id]);
+      this.selected = /* @__PURE__ */ new Set();
+      cx.notify(this.liveView);
+      return;
+    }
     const tiny = !el || (el.type === "freedraw" ? el.points.length < 2 : Math.hypot(el.width, el.height) < 3);
     if (tiny) {
       if (el) this.scene.mutateElement(el, { isDeleted: true });
       this.history.undoStack.pop();
     } else {
-      if (el.type === "arrow") {
-        const others = this.elements().filter((e4) => e4.id !== el.id);
-        const [sx, sy] = [el.x, el.y];
-        const end = el.points[el.points.length - 1];
-        const at = (x2, y3) => Wt({ x: x2, y: y3 }, others, map, { value: this.vz }, true);
-        const start = at(sx, sy);
-        const finish = at(sx + end[0], sy + end[1]);
-        Tr2(el, start, finish && finish !== start ? finish : null, this.scene);
-        const gap = (b) => b && { ...b, gap: 4 };
-        this.scene.mutateElement(el, { startBinding: gap(el.startBinding), endBinding: gap(el.endBinding) });
-        for (const shape of /* @__PURE__ */ new Set([start, finish])) if (shape) Xe2(shape, this.scene);
-      }
+      if (el.type === "arrow") this.bindEnds(el);
       this.selected = /* @__PURE__ */ new Set([el.id]);
-      if (el.type !== "freedraw") this.tool = "selection";
+      if (el.type !== "freedraw" && !this.toolLocked) this.tool = "selection";
       this.markDirty();
     }
     this.rebuild(cx);
+  }
+  /** Binds each end of a new arrow to the shape it was drawn on, a little off its edge. */
+  bindEnds(el) {
+    const end = el.points[el.points.length - 1];
+    const start = this.bindTargetAt({ x: el.x, y: el.y }, el);
+    const finish = this.bindTargetAt({ x: el.x + end[0], y: el.y + end[1] }, el);
+    Tr2(el, start, finish && finish !== start ? finish : null, this.scene);
+    const gap = (b) => b && { ...b, gap: 4 };
+    if (!el.elbowed) this.scene.mutateElement(el, { startBinding: gap(el.startBinding), endBinding: gap(el.endBinding) });
+    for (const shape of /* @__PURE__ */ new Set([start, finish])) if (shape) Xe2(shape, this.scene);
+  }
+  /** The loose last point of a line being clicked out follows the pointer. */
+  multiMove(p2, shift, cx) {
+    const el = this.scene.getElement(this.multi.id);
+    if (!el) return;
+    const last = el.points.length - 1;
+    const prev = el.points[last - 1];
+    if (shift && prev) p2 = snapAngle({ x: el.x + prev[0], y: el.y + prev[1] }, p2);
+    Y3.movePoints(el, this.scene, /* @__PURE__ */ new Map([[last, { point: [p2.x - el.x, p2.y - el.y], isDragging: true }]]));
+    if (el.type === "arrow") this.bindHint = this.bindTargetAt(p2, el)?.id ?? null;
+    cx.notify(this.liveView);
+  }
+  /** A click while clicking out a line: a new point, or the end when it lands on the last one. */
+  multiClick(e4, p2, cx) {
+    const el = this.scene.getElement(this.multi.id);
+    if (!el) return this.finishMulti(cx);
+    const fixed = el.points[el.points.length - 2];
+    const onLast = fixed && Math.hypot(el.x + fixed[0] - p2.x, el.y + fixed[1] - p2.y) <= HANDLE / this.vz;
+    if (e4.click_count >= 2 || onLast) return this.finishMulti(cx);
+    if (el.type === "arrow" && this.bindTargetAt(p2, el)) return this.finishMulti(cx, true);
+    const loose = el.points[el.points.length - 1];
+    this.scene.mutateElement(el, { points: [...el.points.map((q3) => [...q3]), [...loose]] });
+    cx.notify(this.liveView);
+  }
+  finishMulti(cx, keepLast = false) {
+    const el = this.multi && this.scene.getElement(this.multi.id);
+    this.multi = null;
+    this.bindHint = null;
+    this.active = /* @__PURE__ */ new Set();
+    if (el) {
+      let points = el.points.map((q3) => [...q3]);
+      if (!keepLast) points.pop();
+      points = points.filter((q3, i) => i === 0 || Math.hypot(q3[0] - points[i - 1][0], q3[1] - points[i - 1][1]) > 1);
+      if (points.length < 2) {
+        this.scene.mutateElement(el, { isDeleted: true });
+        this.history.undoStack.pop();
+      } else {
+        this.scene.mutateElement(el, { points });
+        if (el.type === "arrow") this.bindEnds(el);
+        this.selected = /* @__PURE__ */ new Set([el.id]);
+        if (!this.toolLocked) this.tool = "selection";
+        this.markDirty();
+      }
+    }
+    this.rebuild(cx);
+  }
+  /** What the pointer would do here, shown by the cursor: drag a point, resize, move. */
+  hoverAt(p2) {
+    if (this.tool !== "selection" || this.spaceDown) return null;
+    if (this.pointHandleAt(p2)) return "pointer";
+    const h2 = this.handleAt(p2);
+    if (h2) return RESIZE_CURSOR[h2];
+    const hit = this.hit(p2) ?? this.containerAt(p2);
+    return hit ? "move" : null;
   }
   deleteIds(ids) {
     const map = this.map();
@@ -6054,7 +6612,7 @@ var Excalidraw = class extends View {
     let isNew = false;
     if (!el) {
       isNew = true;
-      const fontFamily = T2.Excalifont;
+      const fontFamily = this.style.fontFamily ?? T2.Excalifont;
       const lineHeight = gr(fontFamily);
       el = Bc({
         text: "",
@@ -6066,25 +6624,51 @@ var Excalidraw = class extends View {
         strokeColor: this.style.strokeColor,
         opacity: 100,
         roughness: this.style.roughness,
-        ...target ? { containerId: target.id, textAlign: "center", verticalAlign: "middle" } : {}
+        opacity: this.style.opacity ?? 100,
+        textAlign: target ? "center" : this.style.textAlign ?? "left",
+        ...target ? { containerId: target.id, verticalAlign: "middle" } : {}
       });
       this.scene.insertElement(el);
       if (target) this.scene.mutateElement(target, { boundElements: [...target.boundElements ?? [], { type: "text", id: el.id }] });
     }
+    if (el.containerId) this.applyText(el, el.originalText ?? el.text, true);
     const state = TextareaState.new({ value: el.originalText ?? el.text });
     state.set_soft_wrap(!!el.containerId);
     state.set_auto_grow(1, 200);
     state.on("blur", (_e2, cx2) => this.endEdit(cx2, {}));
-    if (el.containerId) state.on("change", (_e2, cx2) => cx2.notify());
+    state.on("change", (_e2, cx2) => this.liveText(cx2));
     state.on("submit", (_e2, cx2) => this.endEdit(cx2, {}));
     this.editing = { id: el.id, state, isNew, before: el.originalText ?? el.text };
     this.selected = /* @__PURE__ */ new Set();
-    this.tool = "selection";
+    if (!(this.toolLocked && this.tool === "text")) this.tool = "selection";
+    this.active = el.containerId ? this.liveSet([el.containerId]) : /* @__PURE__ */ new Set();
     this.rebuild(cx);
     cx.spawn(async (cx2) => {
       await cx2.sleep(16);
       if (this.editing?.state === state) state.focus();
     });
+  }
+  /** Sets a text element's text, refitting it, and its container, to it. */
+  applyText(el, value, drag = false) {
+    const container = el.containerId ? this.scene.getElement(el.containerId) : null;
+    const opts = drag ? { informMutation: false, isDragging: true } : void 0;
+    this.scene.mutateElement(el, { originalText: value, text: value }, opts);
+    if (container) {
+      const size = [container.width, container.height];
+      ga(el, container, this.scene);
+      if (container.width !== size[0] || container.height !== size[1]) this.syncArrows([container], drag);
+      else if (container.type === "arrow") this.syncArrows([container], drag);
+    } else {
+      this.scene.mutateElement(el, OP(el, null, this.map(), value), opts);
+    }
+  }
+  liveText(cx) {
+    const ed = this.editing;
+    const el = ed && this.scene.getElement(ed.id);
+    if (!el) return;
+    this.applyText(el, ed.state.value(), true);
+    cx.notify(this.liveView);
+    cx.notify();
   }
   endEdit(cx, { discard }) {
     const ed = this.editing;
@@ -6098,17 +6682,17 @@ var Excalidraw = class extends View {
         this.deleteIds(/* @__PURE__ */ new Set([el.id]));
         if (ed.isNew) this.history.undoStack.pop();
         else this.markDirty();
-      } else if (value === ed.before && !ed.isNew) {
-        this.history.undoStack.pop();
       } else {
-        const container = el.containerId ? this.scene.getElement(el.containerId) : null;
-        this.scene.mutateElement(el, { originalText: value, text: value });
-        if (container) ga(el, container, this.scene);
-        else this.scene.mutateElement(el, OP(el, null, this.map(), value));
-        this.selected = /* @__PURE__ */ new Set([container?.id ?? el.id]);
-        this.markDirty();
+        this.applyText(el, value);
+        if (value === ed.before && !ed.isNew) {
+          this.history.undoStack.pop();
+        } else {
+          this.selected = /* @__PURE__ */ new Set([el.containerId ?? el.id]);
+          this.markDirty();
+        }
       }
     }
+    this.active = /* @__PURE__ */ new Set();
     this.focus.focus();
     this.rebuild(cx);
   }
@@ -6149,8 +6733,10 @@ var Excalidraw = class extends View {
     }
     cx.notify();
   }
-  fitView(cx) {
-    const els = this.elements();
+  fitView(cx, selectionOnly = false) {
+    const map = this.map();
+    const picked = selectionOnly ? [...this.selected].map((id) => map.get(id)).filter(Boolean) : [];
+    const els = picked.length ? picked : this.elements();
     if (!els.length) return this.setZoom(1, null, cx);
     const [x1, y1, x2, y22] = tt2(els);
     const w3 = (this.size?.width ?? 800) / this.herdrZoom();
@@ -6250,6 +6836,20 @@ var Excalidraw = class extends View {
     }
     const k2 = e4.keystroke;
     const map = this.map();
+    if (this.multi && (e4.key === "escape" || e4.key === "enter")) return this.finishMulti(cx);
+    const mod = e4.modifiers.platform || e4.modifiers.control;
+    const key = String(e4.key ?? "").toLowerCase();
+    if (mod && !e4.modifiers.alt) {
+      if (key === "g") return e4.modifiers.shift ? this.ungroup(cx) : this.group(cx);
+      if (key === "[" || key === "{") return this.reorder(e4.modifiers.shift || key === "{" ? "back" : "backward", cx);
+      if (key === "]" || key === "}") return this.reorder(e4.modifiers.shift || key === "}" ? "front" : "forward", cx);
+      if (key === "0") return this.setZoom(1, null, cx);
+      if (key === "=" || key === "+") return this.zoomBy(1.2, null, cx);
+      if (key === "-") return this.zoomBy(1 / 1.2, null, cx);
+    }
+    if (!mod && !e4.modifiers.alt && e4.modifiers.shift && (key === "h" || key === "v")) return this.flip(key === "h", cx);
+    if (!mod && !e4.modifiers.alt && (e4.key === "@" || e4.modifiers.shift && key === "2")) return this.fitView(cx, true);
+    if (!mod && !e4.modifiers.alt && !e4.modifiers.shift && key === "q") return this.setToolLocked(!this.toolLocked, cx);
     if (k2 === "cmd-z" || k2 === "ctrl-z") return this.undo(cx);
     if (k2 === "cmd-shift-z" || k2 === "ctrl-shift-z" || k2 === "cmd-y" || k2 === "ctrl-y") return this.redo(cx);
     if (k2 === "cmd-c" || k2 === "cmd-x" || k2 === "ctrl-c" || k2 === "ctrl-x") return this.copySelection(cx, k2.endsWith("x"));
@@ -6279,16 +6879,10 @@ var Excalidraw = class extends View {
       cx.notify();
       return;
     }
-    if ((k2 === "backspace" || k2 === "delete") && this.selected.size) {
-      this.history.record(this.scene.getElementsIncludingDeleted());
-      this.deleteIds(new Set(this.selected));
-      this.markDirty();
-      this.rebuild(cx);
-      return;
-    }
+    if ((k2 === "backspace" || k2 === "delete") && this.selected.size) return this.deleteSelection(cx);
     if (k2 === "enter" && this.selected.size === 1) {
       const el = map.get([...this.selected][0]);
-      if (el && (el.type === "text" || ["rectangle", "diamond", "ellipse"].includes(el.type))) return this.startText({ x: el.x, y: el.y }, el, cx);
+      if (el && (el.type === "text" || el.type === "arrow" || CONTAINERS.includes(el.type))) return this.startText({ x: el.x, y: el.y }, el, cx);
     }
     const nudge = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[e4.key];
     if (nudge && this.selected.size && !e4.modifiers.platform) {
@@ -6296,7 +6890,7 @@ var Excalidraw = class extends View {
       this.history.record(this.scene.getElementsIncludingDeleted());
       const moving = [...this.withBoundText(this.selected)].map((id) => map.get(id)).filter(Boolean);
       for (const el of moving) this.scene.mutateElement(el, { x: el.x + nudge[0] * step, y: el.y + nudge[1] * step });
-      for (const el of moving) if (el.boundElements?.some((b) => b.type === "arrow")) Xe2(el, this.scene, { simultaneouslyUpdated: moving });
+      this.syncArrows(moving, false);
       this.markDirty();
       this.rebuild(cx);
       return;

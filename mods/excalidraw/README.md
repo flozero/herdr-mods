@@ -14,6 +14,8 @@ claude mcp add -s user excalidraw -- node ~/.config/herdr-app/mods/excalidraw/mc
 
 It runs over stdio (no network port) and has seven tools: `open_canvas`, `read_canvas`, `draw`, `update_shape`, `delete_shapes`, `clear_canvas`, and `export_png`, which saves the drawing as a PNG (plain strokes, through `rsvg-convert` from `brew install librsvg`) for a merge request.
 
+The canvas follows excalidraw.com: the style panel (stroke, background and fill, stroke width and style, sloppiness, edges, arrow type sharp, curved or elbow, arrowheads at either end, font family, size and alignment, opacity, layers, align and distribute, group), arrows that bind to shapes and whose points you drag (the middle of a segment adds a bend), labels on shapes and arrows, several-point lines by clicking, Shift to snap angles, Alt-drag to copy. The MCP's `draw` and `update_shape` take the same styles, and `read_canvas` names the ones you changed.
+
 ## Keys
 
 | macOS | Linux | |
@@ -21,6 +23,8 @@ It runs over stdio (no network port) and has seven tools: `open_canvas`, `read_c
 | `cmd-shift-e` | `cmd-shift-e`, or `ctrl-alt-e` | open the canvas |
 
 From `keys/excalidraw.json` and `keys/excalidraw.linux.json`.
+
+In the canvas, as on excalidraw.com: `V` `H` `R` `D` `O` `A` `L` `P` `T` `E` (or `1`–`0`) pick a tool, `Q` keeps it after drawing, `Ctrl+G` / `Ctrl+Shift+G` group and ungroup, `Ctrl+[` `Ctrl+]` (with `Shift`: to the back, to the front) reorder, `Shift+H` / `Shift+V` flip, `Ctrl+D` duplicates, `Shift+1` fits the drawing, `Shift+2` the selection, `Enter` labels the selected shape or arrow, and `Enter` or `Esc` ends a line being clicked out.
 
 ## Config
 
