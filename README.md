@@ -50,6 +50,6 @@ Each group installs alone (`./install-<group>.sh`) and has its README: what it d
 - [excalidraw-installation](mods/excalidraw/README.md): an Excalidraw canvas an agent can draw on, and save as a PNG. `cmd-shift-e` (Linux `ctrl-alt-e`).
 - [code-installation](mods/code/README.md): Herdr's own editor with language servers, the branch's changes and review comments for the agent, needs the Herdr fork with the editor language-server API. `cmd-e` (Linux `ctrl-alt-c`).
 
-- [skills-installation](skills/README.md): the workflows (`workflow-linear-build`, `workflow-idea`, `workflow-oncall`, `workflow-oncall-incident`), their `sdlc-*` steps and the read-only `debug-*` skills, copied to `~/.claude/skills`; and the compaction hooks, copied to `~/.claude/hooks` (wired by hand in `~/.claude/settings.json`).
+- [skills-installation](skills/README.md): the workflows (`workflow-linear-build`, `workflow-build` without Linear, `workflow-idea`, `workflow-oncall`, `workflow-oncall-incident`), their `sdlc-*` steps and the read-only `debug-*` skills, copied to `~/.claude/skills`; and the compaction hooks, copied to `~/.claude/hooks` (wired by hand in `~/.claude/settings.json`).
 
 The agent is Claude by default; `agent` and `agentName` in a mod's `config.json` (in `settings.json` `worktrees` for the worktree mods) pick another.

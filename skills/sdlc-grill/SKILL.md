@@ -22,4 +22,4 @@ Work it in **rounds**. The **frontier** is every decision whose prerequisites ar
 
 When the change touches infrastructure or the logic's flow, draw today and after with the excalidraw MCP (`open_canvas`, `draw`), small.
 
-Done when the frontier is empty and he confirms you understand it the same way. Then write **Problem**, **Expected result**, **Out of scope**, **Decisions** (one line each), the drawing's name, and get his yes. Write it in the memory file; when there is an issue, post it as `[grill]` with `sdlc-linear-issue-update`.
+Done when the frontier is empty and he confirms you understand it the same way. Then write **Problem**, **Expected result**, **Out of scope**, **Decisions** (one line each), the drawing's name, and get his yes. Write it in the memory file (under `## [grill]` when there is no issue); when there is one, post it as `[grill]` with `sdlc-linear-issue-update`.

@@ -16,6 +16,6 @@ From `[grill]`, `[risk]` and the code:
 - **Fanout**: one merge request, several independent ones, or a **stack**. Split when a part can ship and be reviewed alone, when the risk differs between parts (the risky part small and alone), or when one would be too long to review. Per merge request: title, what it does, files, tests, what it waits for.
 - **Not doing**: from the grill.
 
-✋ Change it until Florent says yes. Post it as `[spec]`.
+✋ Change it until Florent says yes. Post it as `[spec]` (without Linear, `## [spec]` in the memory file).
 
 Done when `[spec]` is posted and the fanout is in the memory file.

@@ -18,9 +18,9 @@ From `[grill]` and the code it touches:
   - `2` 🟡 shared code, data or behavior others rely on;
   - `3` 🟠 a one-way door (migration, data deletion, infrastructure, security), narrow blast radius;
   - `4` 🔴 a one-way door, wide blast radius.
-- **Work type**: one of the team's `type` labels.
+- **Work type**: one of the team's `type` labels (without Linear: feature, fix, refactor, chore or docs).
 - **Confidence** (low, medium, high) that the plan holds, with why.
 
-✋ Florent's yes or correction. Then `sdlc-linear-issue-update`: `[risk]` (these four, three lines), `risk-N`, the type label.
+✋ Florent's yes or correction. Then `sdlc-linear-issue-update`: `[risk]` (these four, three lines), `risk-N`, the type label. Without Linear: `## [risk]` in the memory file with the same four, and no labels.
 
-Done when the labels are set and the four values are in the memory file.
+Done when the labels are set (with Linear) and the four values are in the memory file.
