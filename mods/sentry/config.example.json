@@ -3,9 +3,13 @@
   "team": "",
   "environment": "",
   "repo": "",
-  "agent": [
-    "claude"
-  ],
+  "worktreeRepo": "",
+  "worktreeMod": "my-worktree",
+  "branchPrefix": null,
+  "agent": ["claude"],
   "agentName": "Claude",
-  "skill": ""
+  "agentAskArgs": null,
+  "refreshSeconds": 120,
+  "taskContext": true,
+  "terminalIssues": true
 }
