@@ -1,0 +1,121 @@
+diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
+--- a/mods/spaces/main.js	2026-11-30 12:00:00
++++ b/mods/spaces/main.js	2026-11-30 12:00:00
+@@ -326,14 +326,22 @@
+     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
+     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
+     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
++    // A worktree's space goes under the space New worktree was opened from (worktree.parents),
++    // while that one is still a main checkout of its repo; else under the repo's first space.
++    const parents = shared("worktree.parents") ?? {};
++    const first = new Map();
++    for (const r of list) if (r.g && !r.g.linked && !first.has(r.g.repo)) first.set(r.g.repo, r.w.id);
++    const parentOf = (k) => {
++      const id = parents[JSON.stringify([k.w.machine ?? null, k.w.folder.replace(/\/+$/, "")])];
++      const p = id && list.find((r) => r.w.id === id);
++      return p?.g && !p.g.linked && p.g.repo === k.g.repo ? id : first.get(k.g.repo);
++    };
+     const out = [];
+-    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
+     for (const r of list) {
+       if (nested(r)) continue;
+       out.push({ ...r, tree: null });
+-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
+-      placed.add(r.g.repo);
+-      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
++      if (!r.g || r.g.linked) continue;
++      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo && parentOf(k) === r.w.id);
+       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
+     }
+     // Simulate the batch so later indexes include earlier moves. An attempted
+@@ -558,6 +566,11 @@
+       changed = true;
+     }
+     if (changed) setShared("space.colors", kept);
++    // A worktree's parent is forgotten once neither it nor the worktree's space is open.
++    const parents = shared("worktree.parents") ?? {};
++    const folders = new Set(sp.map(p => JSON.stringify([p.machine ?? null, p.folder.replace(/\/+$/, "")])));
++    const live = Object.entries(parents).filter(([at, id]) => ids.has(id) || folders.has(at));
++    if (sp.length && live.length !== Object.keys(parents).length) setShared("worktree.parents", Object.fromEntries(live));
+     const list = this.grouped(t, collapsed);
+     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
+     const active = sp.find(p => p.active)?.id;
+diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
+--- a/mods/worktree/main.js	2026-11-30 11:18:50
++++ b/mods/worktree/main.js	2026-11-30 11:27:14
+@@ -233,6 +233,30 @@
+   setShared("worktree-sync.claims", Object.fromEntries([...claims, [branch, now]]));
+ }
+ 
++// The space a new worktree's space nests under in the sidebar, by [machine, folder]: the space
++// New worktree was opened from, or, from a worktree's space, the one that space nests under.
++const parentKey = (on, folder) => JSON.stringify([on ?? null, folder.replace(/\/+$/, "")]);
++const parentOf = (on, from, repo) => (repo?.linked ? (shared("worktree.parents") ?? {})[parentKey(on, repo.top)] : from?.id);
++function rememberParent(on, path, from, repo) {
++  const all = shared("worktree.parents") ?? {};
++  const parent = parentOf(on, from, repo);
++  const { [parentKey(on, path)]: _old, ...rest } = all;
++  setShared("worktree.parents", parent ? { ...rest, [parentKey(on, path)]: parent } : rest);
++}
++
++// Where the new space shows in the sidebar, for the dialog: "app · space 2", the number telling
++// apart two spaces of one name. Without a parent, the repo's first space, as the sidebar does.
++function parentLabel(on, from, repo) {
++  const sp = spaces(), ps = panes();
++  const at = (s) => `${s.name} · space ${sp.indexOf(s) + 1}`;
++  const id = parentOf(on, from, repo);
++  const mine = (s) => (s.machine ?? null) === (on ?? null);
++  const parent = id && sp.find((s) => s.id === id && mine(s));
++  if (parent) return at(parent);
++  const first = sp.find((s) => mine(s) && [s.folder, place(s, ps)].map((f) => f?.replace(/\/+$/, "")).includes(repo.main));
++  return first ? at(first) : null;
++}
++
+ const NAMING = "Name a git branch after the deliverable this task asks for: what will exist or be changed when it is done. " +
+   "Leave out how the work gets done (investigating, planning, testing, reviewing, asking first). " +
+   "Start with the verb of the deliverable (create, add, fix, remove, rename, update...); never with a verb for a step (investigate, explore, plan, review, check). " +
+@@ -560,6 +584,7 @@
+     const setup = this.scripts("setup");
+     const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
+     if (p.repoSpace) await this.ensureRepoSpace(cx);
++    rememberParent(this.on, path, this.space(), this.repo);
+     run("space.new", { name: this.spaceName.value().trim(), folder: path, machine: this.on ?? "", tab: p.tab, argv, task });
+     return "";
+   }
+@@ -574,7 +599,10 @@
+     this.close();
+     const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
+     if (s) run("space.select", { id: s.id });
+-    else run("space.new", { folder: c.path, machine: this.on ?? "" });
++    else {
++      rememberParent(this.on, c.path, this.space(), this.repo);
++      run("space.new", { folder: c.path, machine: this.on ?? "" });
++    }
+   }
+ 
+   async remove(cx) {
+@@ -734,7 +762,8 @@
+             : `A new space on a checkout in ${tilde(this.worktrees.dir, this.userHome)}/. A branch that exists is checked out; a new one starts from origin's default branch.`;
+     const blocked = !r || (remove && !r.linked);
+     const steps = this.worktrees?.[remove ? "teardown" : "setup"] ?? [];
+-    const runs = !r || blocked || !steps.length ? ""
++    // Only Remove says what runs: a teardown can fail and keep the checkout. New's setup shows in its terminal.
++    const runs = !remove || !r || blocked || !steps.length ? ""
+       : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
+         : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
+     const main = v_flex()
+@@ -742,7 +771,13 @@
+       .min_w(0)
+       .h_full()
+       .gap(10)
+-      .child(div().font_semibold().text_color(t.foreground).child(title))
++      .child(h_flex().gap(8).items_center().min_w(0)
++        .child(div().font_semibold().text_color(t.foreground).child(title))
++        // Where its space goes in the sidebar.
++        .when(!remove && !blocked && !this.opening, (el) => {
++          const under = parentLabel(this.on, s, r) ?? (props()?.repoSpace ? `a new ${r.name} space` : null);
++          return el.child(div().flex_none().px(6).rounded(4).bg(t.hover).text_size(11.5).text_color(t.muted).child(under ? `under ${under}` : "top level"));
++        }))
+       .child(div().text_color(t.muted).child(detail))
+       .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
+       .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))

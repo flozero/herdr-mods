@@ -341,3 +341,49 @@ test("the sidebar lists the skills Claude can invoke first, then the manual ones
   assert.ok(text.indexOf("workflow-c") < text.lastIndexOf("manual"));
   assert.ok(text.lastIndexOf("manual") > text.indexOf("workflow-a") - 20 && text.indexOf("workflow-c") < text.indexOf("workflow-a"));
 });
+
+test("a worktree's space nests under the space New worktree was opened from, else under its repo's first", { skip }, async () => {
+  const app = { name: "app", main: "/home/user/dev/app", top: "/home/user/dev/app", linked: false };
+  const spaceList = [
+    { id: "A", folder: app.main, machine: null, tabs: [] },
+    { id: "B", folder: app.main, machine: null, tabs: [] },
+  ];
+  spaceList.forEach((s) => { s.name = "app"; });
+  const reply = (command, args) => (args.includes("show-ref") ? { code: 1 } : undefined);
+  const h = harness({ spaceList, extra: { space: "B" }, reply });
+  Object.assign(h.worktree, { repo: app, text: "fix-b", worktrees: await h.worktreeSettings(app, "/home/user", null, true) });
+  assert.match(textOf(h.worktree.render({}).node), /under app · space 2/);
+  const fromA = harness({ spaceList, extra: { space: "A" }, reply });
+  Object.assign(fromA.worktree, { repo: app, worktrees: h.worktree.worktrees });
+  assert.match(textOf(fromA.worktree.render({}).node), /under app · space 1/);
+  assert.equal(await h.worktree.create({}), "");
+  const path = h.writes[0][1].folder;
+  assert.deepEqual(h.store["worktree.parents"], { [JSON.stringify([null, path])]: "B" });
+
+  // From that worktree's space, the next one takes its parent.
+  const inner = harness({ spaceList, extra: { space: "W1" }, reply });
+  inner.store["worktree.parents"] = { ...h.store["worktree.parents"] };
+  Object.assign(inner.worktree, { repo: { ...app, top: path, linked: true }, text: "fix-c", worktrees: h.worktree.worktrees });
+  assert.equal(await inner.worktree.create({}), "");
+  const path2 = inner.writes[0][1].folder;
+  assert.equal(inner.store["worktree.parents"][JSON.stringify([null, path2])], "B");
+
+  // The sidebar: W1 and W2 under B, W3 (no parent) under A, the first app space.
+  const common = JSON.stringify([null, `${app.main}/.git`]);
+  const sp = [...spaceList, { id: "W1", folder: path, machine: null, tabs: [] }, { id: "W2", folder: path2, machine: null, tabs: [] },
+    { id: "W3", folder: "/home/user/elsewhere", machine: null, tabs: [] }];
+  const store = inner.store;
+  const g = {
+    ...inner.globals, spaces: () => structuredClone(sp), panes: () => [], machines: () => [{ name: null, layout: "ready" }],
+    ScrollHandle: class {}, watchFolder: async () => [], layout: () => ({}), hc: async () => ({}), shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
+  };
+  const moves = [];
+  g.run = (command, args) => moves.push([command, args]);
+  const Spaces = new Function(...Object.keys(g), `${sourceOf("spaces")}; return Spaces;`)(...Object.values(g));
+  const s = new Spaces();
+  Object.assign(s, { shown: new Set(sp.map((w) => w.id)), born: {}, git: {} });
+  for (const w of sp) s.git[JSON.stringify([null, w.folder])] = { repo: common, linked: w.id.startsWith("W") };
+  const out = s.ordered();
+  assert.deepEqual(out.map((r) => r.w.id), ["A", "W3", "B", "W1", "W2"]);
+  assert.deepEqual(out.map((r) => r.tree), [null, "└─", null, "├─", "└─"]);
+});
