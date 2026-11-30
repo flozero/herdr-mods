@@ -8,7 +8,7 @@ for _, keys in ipairs({
   "SUPER + I",                 -- Switch input language                  -> cmd-i: Linear issue
   "SUPER + S",                 -- Toggle scratchpad                      -> cmd-s: Sentry issue
   "SUPER + SHIFT + C",         -- Calendar                               -> cmd-shift-c: copy as curl
-  "SUPER + SHIFT + E",         -- Email                                  -> cmd-shift-e: Excalidraw
+  "SUPER + SHIFT + E",         -- Email                                  -> cmd-shift-e: the editor in a tab
   "SUPER + SHIFT + F",         -- File manager                           -> cmd-shift-f: search in the project
   "SUPER + SHIFT + G",         -- Signal                                 -> cmd-shift-g: GitLab review
   "SUPER + SHIFT + I",         -- Switch input language back             -> cmd-shift-i: Linear

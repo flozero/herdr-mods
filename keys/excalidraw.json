@@ -1,4 +1,4 @@
 {
-  "global": { "cmd-shift-e": "mod.open:excalidraw" },
-  "terminal": { "cmd-shift-e": "mod.open:excalidraw" }
+  "global": { "cmd-l": "mod.open:excalidraw" },
+  "terminal": { "cmd-l": "mod.open:excalidraw" }
 }

@@ -1,6 +1,6 @@
 # code
 
-`./install-code.sh` installs `code` (the editor) and `code-open` (the launcher).
+`./install-code.sh` installs `code` (the editor) and its launchers, `code-pane` (a pane at the right) and `code-open` (a tab).
 
 > **Needs the Herdr fork with the editor language-server API: [flozero/herdr-app](https://github.com/flozero/herdr-app), branch `florentg/editor-lsp-api`.** On a stock Herdr the editor opens without completion, hover, definitions, diagnostics or highlights.
 
@@ -24,7 +24,12 @@ Select lines and comment them; send the comments to the agent working in the rep
 
 ## Keys
 
-`cmd-e` (on Linux too, or `ctrl-alt-c`) opens it, from `keys/code.json` and `keys/code.linux.json`. In the editor:
+| macOS | Linux | |
+| --- | --- | --- |
+| `cmd-e` | `cmd-e`, or `ctrl-alt-c` | the editor in a pane at the right of the focused one (the one already in the tab, if there is one) |
+| `cmd-shift-e` | `cmd-shift-e`, or `ctrl-alt-shift-c` | the editor in a tab (the repository's, if it is open) |
+
+From `keys/code.json` and `keys/code.linux.json`. An install that had `cmd-e` on the tab and `cmd-shift-e` on Excalidraw is moved over, unless you changed those keys. In the editor:
 
 | Key | |
 | --- | --- |

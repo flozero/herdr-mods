@@ -1,6 +1,12 @@
 {
   "global": {
-    "cmd-e": "mod.open:code-open",
-    "ctrl-alt-c": "mod.open:code-open"
+    "cmd-e": "mod.open:code-pane",
+    "ctrl-alt-c": "mod.open:code-pane",
+    "cmd-shift-e": "mod.open:code-open",
+    "ctrl-alt-shift-c": "mod.open:code-open"
+  },
+  "terminal": {
+    "cmd-shift-e": "mod.open:code-open",
+    "ctrl-alt-shift-c": "mod.open:code-open"
   }
 }

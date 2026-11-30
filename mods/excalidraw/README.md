@@ -22,9 +22,9 @@ The canvas follows excalidraw.com: the style panel (stroke, background and fill,
 
 | macOS | Linux | |
 | --- | --- | --- |
-| `cmd-shift-e` | `cmd-shift-e`, or `ctrl-alt-e` | open the canvas |
+| `cmd-l` | `cmd-l`, or `ctrl-alt-e` | open the canvas |
 
-From `keys/excalidraw.json` and `keys/excalidraw.linux.json`.
+From `keys/excalidraw.json` and `keys/excalidraw.linux.json`. `cmd-shift-e` opens the editor in a tab now: the install takes it off Excalidraw, unless you changed it.
 
 In the canvas, as on excalidraw.com: `V` `H` `R` `D` `O` `A` `L` `P` `T` `E` (or `1`–`0`) pick a tool, `Q` keeps it after drawing, `Ctrl+G` / `Ctrl+Shift+G` group and ungroup, `Ctrl+[` `Ctrl+]` (with `Shift`: to the back, to the front) reorder, `Shift+H` / `Shift+V` flip, `Ctrl+D` duplicates, `Shift+1` fits the drawing, `Shift+2` the selection, `Enter` labels the selected shape or arrow, and `Enter` or `Esc` ends a line being clicked out.
 

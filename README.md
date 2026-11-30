@@ -47,8 +47,8 @@ Each group installs alone (`./install-<group>.sh`) and has its README: what it d
 - [gitlab-review-installation](mods/gitlab-review/README.md): review GitLab merge requests with `glab`. `cmd-shift-g` (Linux `ctrl-alt-g`).
 - [sentry-installation](mods/sentry/README.md): Sentry issues through Sentry's MCP. `cmd-s` / `cmd-shift-s` (Linux `ctrl-shift-s` / `ctrl-alt-s`).
 - [http-installation](mods/http/README.md): an HTTP client in a pane, with variables and an MCP for the agent to write requests. `cmd-shift-h` (Linux `ctrl-alt-h`).
-- [excalidraw-installation](mods/excalidraw/README.md): an Excalidraw canvas an agent can draw on, and save as a PNG. `cmd-shift-e` (Linux `ctrl-alt-e`).
-- [code-installation](mods/code/README.md): Herdr's own editor with language servers, the branch's changes and review comments for the agent, needs the Herdr fork with the editor language-server API. `cmd-e` (Linux `ctrl-alt-c`).
+- [excalidraw-installation](mods/excalidraw/README.md): an Excalidraw canvas an agent can draw on, and save as a PNG. `cmd-l` (Linux `ctrl-alt-e`).
+- [code-installation](mods/code/README.md): Herdr's own editor with language servers, the branch's changes and review comments for the agent, needs the Herdr fork with the editor language-server API. `cmd-e` in a pane, `cmd-shift-e` in a tab (Linux `ctrl-alt-c`, `ctrl-alt-shift-c`).
 
 - [skills-installation](skills/README.md): the workflows (`workflow-linear-build`, `workflow-build` without Linear, `workflow-ui` for a UI design with its `ui-*` steps, `workflow-idea`, `workflow-oncall`, `workflow-oncall-incident`, `workflow-investigate` for a production problem outside on-call), their `sdlc-*` steps and the read-only `debug-*` skills, copied to `~/.claude/skills`; the compaction hooks, copied to `~/.claude/hooks`, and a status line, copied to `~/.claude/statusline.sh` (both wired by hand in `~/.claude/settings.json`).
 
