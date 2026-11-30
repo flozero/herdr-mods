@@ -20,7 +20,8 @@ In `mods/worktree` → `my-worktree` (New worktree):
 - **First message**: a field of several lines. Enter goes to the next line, ⌘↵ creates,
   Tab goes message → branch → space name → prefix.
 - **Props**: `ask: true` fills the fields from `{ branch, name, message }` and waits for ⌘↵
-  instead of creating at once. `task` goes after what was typed (Linear's issue).
+  instead of creating at once. `message` and `task` (Linear's or Sentry's issue) show in the
+  message under an empty first line, where the cursor is: what is sent is what the field shows.
 - While it creates, the message and the prefix are plain text too, and the skills don't click.
 - `my-menu`, `my-new-menu` and `worktree-new` open New worktree at 800×560.
 
@@ -40,5 +41,5 @@ In `mods/worktree` → `my-worktree` (New worktree):
   prefix: the list changes; close and open again: `linear-` is still there.
 - Type a line, click two skills: each lands on its own line under the cursor. ⌘↵: the agent's
   first message is exactly what the field shows.
-- Linear, Actions → Start a new worktree with agent: the dialog opens with the issue's branch
-  and id as the space name, and creates only on ⌘↵.
+- Linear or Sentry, Actions → Start a new worktree with agent: the dialog opens with the issue's branch
+  and id as the space name, the issue's context in the message under an empty line, and creates only on ⌘↵.

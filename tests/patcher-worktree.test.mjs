@@ -77,7 +77,7 @@ function harness({ settings = null, files = {}, extra = {}, reply = () => undefi
     shared: (k) => store[k], setShared: (k, v) => { store[k] = v; }, checking: () => false,
     window: () => ({ platform: "macos" }), keys: () => [], terminals: () => [], knownAgents: async () => [], openOverlay: () => {},
   };
-  const names = ["Worktree", "worktreeSettings", "withSetup", "lockOf", "lockedBy", "branchOf", "parseSkills", "withPrefix", "insertSkill", "firstMessage"];
+  const names = ["Worktree", "worktreeSettings", "withSetup", "lockOf", "lockedBy", "branchOf", "parseSkills", "withPrefix", "insertSkill", "firstMessage", "prefilled"];
   const loaded = new Function(...Object.keys(globals), `${sourceOf("worktree")}; return { ${names.join(", ")} };`)(...Object.values(globals));
   const worktree = new loaded.Worktree();
   Object.assign(worktree, { opening: false, text: "", at: 0, repo, userHome: "/home/user", root: "/home/user/.herdr/worktrees",
@@ -168,6 +168,7 @@ test("without a first message New worktree opens a plain shell, and Linear's pro
   const linear = harness({ extra: { branch: "me/abc-1-x", argv: ["claude"], task: "Use the linear-work skill", tab: "ABC-1", repoSpace: true },
     spaceList: [{ id: "s0", folder: repo.main, machine: null, tabs: [] }] });
   Object.assign(linear.worktree, { text: "me/abc-1-x", worktrees: await linear.worktreeSettings(repo, "/home/user", null, true) });
+  linear.worktree.message.set_value(linear.prefilled(linear.globals.props()));
   await linear.worktree.create({});
   assert.deepEqual(linear.writes, [["space.new", { name: "", folder: "/home/user/.herdr/worktrees/repo/me-abc-1-x", machine: "", tab: "ABC-1", argv: ["claude"], task: "Use the linear-work skill" }]]);
 });
@@ -311,12 +312,16 @@ test("skills come from their front matter, filtered by the prefix, and a click w
   assert.equal(h.firstMessage("", undefined), undefined);
 });
 
-test("Linear asks: the fields come filled in, nothing is made before ⌘↵, then the message and the issue go to the agent", { skip }, async () => {
+test("Linear asks: the fields come filled in, the issue shows in the message, nothing is made before ⌘↵, then what the message shows goes to the agent", { skip }, async () => {
   const h = harness({ extra: { branch: "me/abc-1-x", name: "ABC-1", ask: true, argv: ["claude"], task: "Issue ABC-1", tab: "ABC-1" } });
   Object.assign(h.worktree, { text: "me/abc-1-x", worktrees: await h.worktreeSettings(repo, "/home/user", null, true) });
   assert.equal(h.worktree.first(), h.worktree.message);
+  assert.equal(h.prefilled(h.globals.props()), "\n\nIssue ABC-1");
+  assert.equal(h.prefilled({ message: " hi ", task: "Issue ABC-1" }), "\n\nhi\n\nIssue ABC-1");
+  assert.equal(h.prefilled({}), "");
   h.worktree.skills = h.parseSkills("@@ /h/s/workflow-grill/SKILL.md\nname: workflow-grill\ndisable-model-invocation: true");
-  h.worktree.message.set_value("look at the logs first");
+  h.worktree.message.set_value(`look at the logs first${h.prefilled(h.globals.props())}`);
+  h.worktree.message.selected_range = () => ({ start: "look at the logs first".length });
   h.worktree.useSkill("workflow-grill", { notify() {}, timer: { after() {} } });
   h.worktree.spaceName.set_value("ABC-1 logs");
   assert.match(textOf(h.worktree.render({}).node), /manual/);
