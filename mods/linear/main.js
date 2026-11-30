@@ -1763,7 +1763,7 @@ export default class Linear extends View {
     this.actionsOpen = false;
     this.recent = [id, ...this.recent.filter((x) => x !== id)].slice(0, RECENT_MAX);
     save("recent", this.recent);
-    this.loadDetail(cx, id);
+    cx.spawn(async (cx) => this.loadDetail(cx, id));
     this.focusList();
     cx.notify();
   }
@@ -1773,7 +1773,7 @@ export default class Linear extends View {
     this.actionsOpen = false;
     if (!this.stack.length && props()?.side) { this.dismiss(); return; }
     if (!this.stack.length) { this.mode = "list"; this.focusList(); }
-    else this.loadDetail(cx, this.stack[this.stack.length - 1]);
+    else { const id = this.stack[this.stack.length - 1]; cx.spawn(async (cx) => this.loadDetail(cx, id)); }
     cx.notify();
   }
 
@@ -2251,7 +2251,8 @@ export default class Linear extends View {
   toStack(n, cx) {
     this.stack = this.stack.slice(0, n + 1);
     this.actionsOpen = false;
-    this.loadDetail(cx, this.stack[n]);
+    const id = this.stack[n];
+    cx.spawn(async (cx) => this.loadDetail(cx, id));
     cx.notify();
   }
 
