@@ -11,19 +11,32 @@ Made on top of: `worktree-skills`.
 - `my-worktree`: New worktree, and Open worktree when it opens a new space, remember the
   space the dialog was opened from in the shared key `worktree.parents`:
   `{ "[machine, worktree folder]": spaceId }`. From a worktree's space, the new one takes
-  that space's parent. With no space (Linear's `repoSpace`), nothing is remembered.
-  A tag next to the dialog's title says where the space will go: "under app · space 2"
-  (the number tells apart two spaces of one name), the repo's first space when there is no
-  parent, else "top level".
+  that space's parent. Opened without a space (Linear's and Sentry's New worktree, which pass
+  only the folder), it takes the shown space when that one is a main checkout of the repo,
+  else the repo's first.
+  Next to the dialog's title, a dropdown "under app · space 2 ▾" lists the root spaces of
+  its machine (a main checkout, not a worktree's), each with its repo's folder; ✓ on the
+  chosen one, esc or a press outside closes it. Picking a space of another repo makes the
+  worktree in that repo: the title, its worktrees settings (`directory`, so app's
+  `.claude/worktrees`, the others' `~/.herdr/worktrees/<repo>`), its setup and its skills
+  follow, and its space nests under the one picked. When no root space is on the repo it was
+  opened on, the menu ends with that repo: "under a new app space" (Linear, Sentry) or
+  "app, top level". Opened outside a git repo, the dropdown says "choose a space".
 - `my-worktree`: New worktree no longer says "Then runs <setup> in the checkout" (the setup
   shows in its terminal); Remove worktree still says what teardown runs first.
+- `my-menu`: a worktree's space's right-click menu has **Move under…** when its repo has
+  two main-checkout spaces or more on its machine (read where their first terminal is):
+  the list, ✓ on the current parent, ← Back; a pick writes `worktree.parents` and the
+  sidebar moves it. Dragging can't do it: `ordered()` puts a worktree back under its parent.
 - `my-spaces`: `ordered()` puts a worktree's space under its remembered parent while that
   one is open and still a main checkout of the same repo, else under the repo's first space
   as before. `render()` forgets an entry once neither its parent nor a space on its folder
   is open.
 
-Worktree spaces made elsewhere (Sync worktrees, the GitLab review, a worktree added by hand)
-have no parent and go under the repo's first space.
+The GitLab review (Open the review, Open in the Herdr editor, Ask the agent) writes `worktree.parents`
+too: with several spaces on the repo it asks which one, the shown space (or the one it nests
+under) first. Worktree spaces made elsewhere (Sync worktrees, a
+worktree added by hand) have no parent and go under the repo's first space.
 
 ## What it expects from the patched copy
 
@@ -35,6 +48,8 @@ have no parent and go under the repo's first space.
   followed by the `detail` line, `s`, `r`, `remove` and `blocked` defined before it, and
   `const runs = !r || blocked || !steps.length ? ""`, and in `open()` `else run("space.new", { folder: c.path, machine: this.on ?? "" });`.
   `this.space()` gives the space from `props().space`.
+- `mods/menu/main.js`: `checkout()`, `items(p, git)` with its `case "space":` list, `choose()`,
+  `render()` reading `items(props(), this.git)`, `menuIcon()`.
 - `mods/spaces/main.js`: in `ordered()`, the `placed` set and the
   `kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo)` loop; in `render()`,
   `if (changed) setShared("space.colors", kept);` with `sp` and `ids` defined before it.
@@ -47,3 +62,9 @@ have no parent and go under the repo's first space.
   From A: under A.
 - From that worktree's space, New worktree again: it nests under B too.
 - Close B: its worktrees go under A.
+- Right-click a worktree's space, Move under…, pick the other space: it moves there.
+- With A and B open and B shown, Linear's (or Sentry's) Start a new worktree: the dialog shows
+  "under app · space 2 ▾". Open it, pick space 1, ⌘↵: it nests under A.
+- Pick a space of another repo (herdr-app): the title says "New worktree of herdr-app", the
+  line under it its worktrees folder; ⌘↵ makes it there, under that space.
+- From B, the GitLab review's Open in the Herdr editor on a new branch: it asks, space 2 first; ↵: its space nests under B.

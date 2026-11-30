@@ -10,7 +10,7 @@ Review GitLab merge requests in a Herdr window: a person picker at the top of th
 - **On the merge request**: edit the title (click it), the description and labels; resolve threads; apply a reviewer's suggestion (`Suggest a change` in the comment box writes one); edit or delete your comments; reactions; re-request a review; mark files viewed (`v`, kept on this computer, reset when the file's diff changes). When the branch is behind its target, ask the agent to rebase it.
 - **Actions** (the `Actions ▾` button in the sidebar): mark as ready or draft, open in the browser or an editor, ignore, search, reload.
 - **The comment box**: `Add to review` (`⌘↵`) keeps the comment pending; `Send to ▾` sends the review to the agent or to GitLab; `Review ▾` approves or requests changes (with the pending comments and the text, if any), closes, closes with the text as a comment, reopens, or discards the pending comments.
-- **Local review**: on a branch without a merge request (or opened with `local`), comments on the code go to an agent working in the checkout (`a`), which changes the code.
+- **Local review**: on a branch without a merge request (or opened with `local`), comments on the code go to an agent working in the checkout (`a`), which changes the code. When the branch has an open merge request, Review ▾ still approves it or requests changes on GitLab (with your GitLab pending comments, the local notes stay for the agent).
 - **Review rules**: with `rulesUrl`, the agent you ask (`g`) knows the rules that match the merge request's files.
 
 ## Keys
@@ -45,4 +45,4 @@ From `keys/gitlab-review.json` and `keys/gitlab-review.linux.json`. The other ke
 - Branch names that aren't plain (`[A-Za-z0-9_./-]`) are left out of the commands suggested to the agent.
 - Links from merge requests and rules open only when they are `http(s)`.
 - The review rules (`rulesUrl`) go into the agent's prompt as they are: point it only at a source you trust.
-- Opening a merge request in an editor runs the repository's `.herdr/settings.json` worktree `setup` (see the worktree README).
+- Opening a merge request in an editor runs the repository's `.herdr/settings.json` worktree `setup` (see the worktree README). A new worktree's space (editor, review, agent) nests in the sidebar under a space of its repo (with the patcher's `worktree-parent-space`): with several open, a dialog asks which one (the shown one first, `↑↓`, `↵`, `1`–`9`, `esc` cancels).

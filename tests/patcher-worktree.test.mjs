@@ -35,7 +35,7 @@ function element() {
     if (method === "node") return node;
     return (...args) => {
       if (method === "id") node.id = args[0];
-      if (method === "child") node.children.push(args[0]?.node ?? args[0]);
+      if (method === "child" || method === "content") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child) => child?.node ?? child));
       if (method === "when" && args[0]) args[1](el);
       return el;
@@ -60,7 +60,7 @@ function harness({ settings = null, files = {}, extra = {}, reply = () => undefi
   const globals = {
     View: class {}, div: element, v_flex: element, h_flex: element, svg: element, image: element,
     Input: { new: () => { const el = element(); el.node.input = true; return el; } },
-    Textarea: { new: () => { const el = element(); el.node.input = true; return el; } }, TextareaState: { new: (o) => inputState(o?.value ?? "") }, Scrollbar: { vertical: element }, InputState: { new: (o) => inputState(o?.value ?? "") }, theme: () => ({}),
+    Textarea: { new: () => { const el = element(); el.node.input = true; return el; } }, TextareaState: { new: (o) => inputState(o?.value ?? "") }, Scrollbar: { vertical: element }, Popup: { new: (_id, trigger) => element().child(trigger) }, InputState: { new: (o) => inputState(o?.value ?? "") }, theme: () => ({}),
     appHome: () => "/app", home: () => "/home/user",
     readTextFile: async (path) => (path === "/app/settings.json" ? settings && JSON.stringify(settings) : files[path] ?? null),
     spaces: () => structuredClone(spaceList), panes: () => structuredClone(paneList),
@@ -352,10 +352,15 @@ test("a worktree's space nests under the space New worktree was opened from, els
   const reply = (command, args) => (args.includes("show-ref") ? { code: 1 } : undefined);
   const h = harness({ spaceList, extra: { space: "B" }, reply });
   Object.assign(h.worktree, { repo: app, text: "fix-b", worktrees: await h.worktreeSettings(app, "/home/user", null, true) });
-  assert.match(textOf(h.worktree.render({}).node), /under app · space 2/);
+  const roots = spaceList.map((x, n) => ({ id: x.id, label: `app · space ${n + 1}`, folder: app.main, repo: app }));
+  Object.assign(h.worktree, { roots, loaded: app, loadedFolder: app.main, ready: true });
+  assert.match(textOf(h.worktree.render({}).node), /under app · space 2 ▾/);
+  h.worktree.parentMenu = true;
+  assert.match(textOf(h.worktree.render({}).node), /▾ .*app · space 1 .*✓ app · space 2/);
+  assert.equal(h.worktree.parent(), "B");
   const fromA = harness({ spaceList, extra: { space: "A" }, reply });
-  Object.assign(fromA.worktree, { repo: app, worktrees: h.worktree.worktrees });
-  assert.match(textOf(fromA.worktree.render({}).node), /under app · space 1/);
+  Object.assign(fromA.worktree, { repo: app, worktrees: h.worktree.worktrees, roots, loaded: app });
+  assert.equal(fromA.worktree.parent(), "A");
   assert.equal(await h.worktree.create({}), "");
   const path = h.writes[0][1].folder;
   assert.deepEqual(h.store["worktree.parents"], { [JSON.stringify([null, path])]: "B" });
@@ -386,4 +391,81 @@ test("a worktree's space nests under the space New worktree was opened from, els
   const out = s.ordered();
   assert.deepEqual(out.map((r) => r.w.id), ["A", "W3", "B", "W1", "W2"]);
   assert.deepEqual(out.map((r) => r.tree), [null, "└─", null, "├─", "└─"]);
+});
+
+test("New worktree lists every root space; picking one makes the worktree in its repo, with its settings, under it", { skip }, async () => {
+  const app = { name: "app", main: "/home/user/dev/app", top: "/home/user/dev/app", linked: false };
+  const other = { name: "other", main: "/home/user/dev/other", top: "/home/user/dev/other", linked: false };
+  const spaceList = [
+    { id: "A", name: "app", folder: app.main, machine: null, tabs: [], active: false },
+    { id: "B", name: "app", folder: app.main, machine: null, tabs: [], active: true },
+    { id: "C", name: "other", folder: other.main, machine: null, tabs: [], active: false },
+  ];
+  const reply = (command, args) => (args.includes("show-ref") ? { code: 1 } : undefined);
+  const files = { [`${app.main}/.herdr/settings.json`]: JSON.stringify({ worktrees: { directory: "~/dev/app/.claude/worktrees" } }) };
+  const linear = { folder: app.main, branch: "fix-x", repoSpace: true, ask: true };
+  const h = harness({ spaceList, extra: linear, reply, files });
+  const roots = [
+    { id: "A", label: "app · space 1", folder: app.main, repo: app },
+    { id: "B", label: "app · space 2", folder: app.main, repo: app },
+    { id: "C", label: "other · space 3", folder: other.main, repo: other },
+  ];
+  Object.assign(h.worktree, { repo: app, text: "fix-x", worktrees: await h.worktreeSettings(app, "/home/user", null, true), roots, loaded: app, loadedFolder: app.main, ready: true });
+  // From Linear (no space): the shown one, B.
+  assert.equal(h.worktree.parent(), "B");
+  h.worktree.parentMenu = true;
+  assert.match(textOf(h.worktree.render({}).node), /other · space 3 ~\/dev\/other/);
+
+  const cx = { notify() {}, spawn: (f) => f(cx), timer: { after: (_ms, f) => f() } };
+  await h.worktree.pickRoot(roots[2], cx);
+  assert.equal(h.worktree.repo, other);
+  assert.equal(h.worktree.parent(), "C");
+  assert.match(textOf(h.worktree.render({}).node), /New worktree of other/);
+  assert.equal(await h.worktree.create({}), "");
+  const made = h.writes.at(-1)[1].folder;
+  assert.ok(!made.startsWith(app.main), made);
+  assert.deepEqual(h.store["worktree.parents"], { [JSON.stringify([null, made])]: "C" });
+
+  // Back on app: its own settings, under .claude/worktrees.
+  await h.worktree.pickRoot(roots[0], cx);
+  assert.equal(h.worktree.repo, app);
+  h.worktree.text = "fix-y";
+  assert.equal(await h.worktree.create({}), "");
+  assert.match(h.writes.at(-1)[1].folder, /^\/home\/user\/dev\/app\/\.claude\/worktrees\//);
+  assert.equal(h.store["worktree.parents"][JSON.stringify([null, h.writes.at(-1)[1].folder])], "A");
+});
+
+test("a worktree's space menu has Move under…, listing its repo's other main checkouts; a pick sets its parent", { skip }, async () => {
+  const app = "/home/user/dev/app", wt = `${app}/.claude/worktrees/fix`;
+  const sp = [
+    { id: "A", name: "app-poc", folder: "/home/user/dev/elsewhere", machine: null, tabs: [{ id: "ta" }] },
+    { id: "B", name: "app-as-usual", folder: app, machine: null, tabs: [{ id: "tb" }] },
+    { id: "H", name: "herdr", folder: "/home/user/dev/herdr", machine: null, tabs: [{ id: "th" }] },
+    { id: "W", name: "fix", folder: wt, machine: null, tabs: [{ id: "tw" }] },
+  ];
+  const ps = [{ tab: "ta", cwd: app }, { tab: "tb", cwd: app }, { tab: "th", cwd: "/home/user/dev/herdr" }, { tab: "tw", cwd: wt }];
+  const store = { "worktree.parents": { [JSON.stringify([null, wt])]: "A" } };
+  const git = (cwd, args) => {
+    const repo = cwd.startsWith(app) ? app : cwd;
+    return { code: 0, stdout: args.includes("--show-toplevel") ? cwd : `${repo}/.git`, stderr: "" };
+  };
+  const overlays = [];
+  const g = {
+    View: class {}, div: element, svg: element, v_flex: element, h_flex: element,
+    run: () => {}, props: () => ({ tab: "space", target: { id: "W" }, overlay: "o" }), closeOverlay: () => {}, openOverlay: (o) => overlays.push(o),
+    theme: () => ({}), keys: () => [], terminals: () => [], spaces: () => structuredClone(sp), panes: () => ps,
+    exec: async (_c, args, o) => git(o.cwd, args), shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
+  };
+  const Menu = new Function(...Object.keys(g), `${sourceOf("menu")}; return Menu;`)(...Object.values(g));
+  const m = new Menu();
+  const tasks = [];
+  const cx = { focus_handle: () => ({ focus() {} }), notify() {}, spawn: (f) => tasks.push(f(cx)) };
+  m.init({}, cx);
+  await Promise.all(tasks);
+  const labels = () => m.list().map((it) => it[0]);
+  assert.ok(labels().includes("Move under…"));
+  m.choose(labels().indexOf("Move under…"), cx);
+  assert.deepEqual(labels(), ["← Back", "✓ app-poc · space 1", "app-as-usual · space 2"]);
+  m.choose(2, cx);
+  assert.equal(store["worktree.parents"][JSON.stringify([null, wt])], "B");
 });

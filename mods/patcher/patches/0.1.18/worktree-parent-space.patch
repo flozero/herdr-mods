@@ -1,6 +1,120 @@
+diff -ruN a/mods/menu/main.js b/mods/menu/main.js
+--- a/mods/menu/main.js	2026-11-30 12:43:54
++++ b/mods/menu/main.js	2026-11-30 12:43:54
+@@ -5,7 +5,7 @@
+ 
+ import { View, div, svg } from "gpui-kit";
+ import { v_flex, h_flex } from "gpui-base";
+-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, setShared } from "herdr";
++import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, shared, setShared } from "herdr";
+ 
+ // Where a space is now: its first terminal's live folder, else where it was made.
+ function place(s) {
+@@ -20,16 +20,38 @@
+   return folder ? { folder, machine: shown.machine ?? "" } : {};
+ }
+ 
+-// A space's checkout: "main" (a repo's own), "linked" (a worktree), or null.
++// A space's checkout: "main" (a repo's own), "linked" (a worktree), or null; `main` is the repo's
++// main checkout.
+ async function checkout(folder, on) {
+   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on });
+   const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
+   if (top.code !== 0 || common.code !== 0) return null;
+-  return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
++  const main = common.stdout.trim().replace(/\/\.git\/?$/, "");
++  return { kind: main === top.stdout.trim() ? "main" : "linked", main };
+ }
+ 
+-function items(p, git) {
++// The spaces a worktree's space can nest under in the sidebar (worktree.parents, read by
++// my-spaces): the other spaces of its machine on a main checkout of its repo.
++const parentKey = (s) => JSON.stringify([s.machine ?? null, s.folder.replace(/\/+$/, "")]);
++async function parentsFor(space, main) {
++  const sp = spaces();
++  const found = await Promise.all(sp.filter((s) => s.id !== space.id && (s.machine ?? null) === (space.machine ?? null)).map(async (s) => {
++    const folder = place(s);
++    const c = folder ? await checkout(folder, s.machine).catch(() => null) : null;
++    return c?.kind === "main" && c.main === main ? { id: s.id, label: `${s.name} · space ${sp.indexOf(s) + 1}` } : null;
++  }));
++  return found.filter(Boolean);
++}
++
++function items(p, git, under = null) {
+   p = p ?? {};
++  // Move under…: the spaces it can nest under, the current one checked.
++  if (under) {
++    const space = spaces().find((s) => s.id === p.target?.id);
++    const now = space && (shared("worktree.parents") ?? {})[parentKey(space)];
++    const at = under.some((c) => c.id === now) ? now : under[0]?.id;
++    return [["← Back", "menu.back", {}], ...under.map((c) => [`${c.id === at ? "✓ " : ""}${c.label}`, "worktree.parent", { key: parentKey(space), id: c.id }])];
++  }
+   const tg = p.target ?? {};
+   switch (p.tab) {
+     case "pane": {
+@@ -71,8 +93,9 @@
+     case "space":
+       return [
+         ["Rename", "space.rename", { id: tg.id }],
++        ...(git?.kind === "linked" && p.under?.length > 1 ? [["Move under…", "menu.under", {}]] : []),
+         ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }], ["Sync worktrees", "worktree-sync", { space: tg.id }]] : []),
+-        ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
++        ...(git?.kind === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
+         ["Close", "space.close", { id: tg.id }],
+       ];
+     default:
+@@ -88,7 +111,7 @@
+ }
+ 
+ function menuIcon(command, args) {
+-  const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" || command === "worktree-sync" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
++  const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" || command === "worktree-sync" || command === "menu.under" || command === "worktree.parent" ? "git-branch" : command === "menu.back" ? "chevron-left" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
+   return `mods/workspace-chrome/${name}.svg`;
+ }
+ 
+@@ -104,6 +127,8 @@
+   init(_props, cx) {
+     this.at = 0;
+     this.git = null;
++    this.parents = null; // a worktree's space: the spaces it can nest under
++    this.moving = false; // the menu shows them
+     this.handle = cx.focus_handle();
+     this.handle.focus();
+     const p = props();
+@@ -113,21 +138,28 @@
+       cx.spawn(async (cx) => {
+         this.git = await checkout(folder, space.machine).catch(() => null);
+         cx.notify();
++        if (this.git?.kind === "linked") { this.parents = await parentsFor(space, this.git.main); cx.notify(); }
+       });
+   }
+ 
++  list() {
++    return items({ ...props(), under: this.parents }, this.git, this.moving ? this.parents : null);
++  }
++
+   choose(i, cx) {
+-    const it = items(props(), this.git)[i];
++    const it = this.list()[i];
+     if (!it) return;
++    if (it[1] === "menu.under" || it[1] === "menu.back") { this.moving = it[1] === "menu.under"; this.at = 0; cx.notify(); return; }
+     closeOverlay(props()?.overlay);
+     if (it[1] === "worktree") openOverlay({ mod: "my-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : it[2].action === "new" ? { width: 800, height: 560 } : { width: 440, height: 260 }), props: it[2] });
++    else if (it[1] === "worktree.parent") setShared("worktree.parents", { ...(shared("worktree.parents") ?? {}), [it[2].key]: it[2].id });
+     else if (it[1] === "worktree-sync") setShared("worktree-sync.request", { space: it[2].space, at: Date.now() });
+     else run(it[1], it[2]);
+   }
+ 
+   render(cx) {
+     const t = theme();
+-    const list = items(props(), this.git);
++    const list = this.list();
+     return v_flex()
+       .id("menu")
+       .track_focus(this.handle)
 diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
---- a/mods/spaces/main.js	2026-11-30 12:00:00
-+++ b/mods/spaces/main.js	2026-11-30 12:00:00
+--- a/mods/spaces/main.js	2026-11-30 12:43:54
++++ b/mods/spaces/main.js	2026-11-30 12:43:54
 @@ -326,14 +326,22 @@
      const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
      const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
@@ -41,9 +155,18 @@ diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
      // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
      const active = sp.find(p => p.active)?.id;
 diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-30 11:18:50
-+++ b/mods/worktree/main.js	2026-11-30 11:27:14
-@@ -233,6 +233,30 @@
+--- a/mods/worktree/main.js	2026-11-30 12:43:54
++++ b/mods/worktree/main.js	2026-11-30 12:43:54
+@@ -2,7 +2,7 @@
+ // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
+ 
+ import { View, div } from "gpui-kit";
+-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Scrollbar } from "gpui-base";
++import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Scrollbar, Popup } from "gpui-base";
+ import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
+ 
+ // Where a space is now: its first terminal's live folder, else where it was made.
+@@ -233,6 +233,29 @@
    setShared("worktree-sync.claims", Object.fromEntries([...claims, [branch, now]]));
  }
  
@@ -51,50 +174,132 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
 +// New worktree was opened from, or, from a worktree's space, the one that space nests under.
 +const parentKey = (on, folder) => JSON.stringify([on ?? null, folder.replace(/\/+$/, "")]);
 +const parentOf = (on, from, repo) => (repo?.linked ? (shared("worktree.parents") ?? {})[parentKey(on, repo.top)] : from?.id);
-+function rememberParent(on, path, from, repo) {
++function rememberParent(on, path, parent) {
 +  const all = shared("worktree.parents") ?? {};
-+  const parent = parentOf(on, from, repo);
 +  const { [parentKey(on, path)]: _old, ...rest } = all;
 +  setShared("worktree.parents", parent ? { ...rest, [parentKey(on, path)]: parent } : rest);
 +}
 +
-+// Where the new space shows in the sidebar, for the dialog: "app · space 2", the number telling
-+// apart two spaces of one name. Without a parent, the repo's first space, as the sidebar does.
-+function parentLabel(on, from, repo) {
++// The root spaces of its machine (a main checkout, not a worktree's), each with its repo, as
++// "app · space 2" (the number tells apart two spaces of one name). Picking one makes the
++// worktree in its repo, with its repo's worktrees settings, and nests its space under it.
++async function rootSpaces(on) {
 +  const sp = spaces(), ps = panes();
-+  const at = (s) => `${s.name} · space ${sp.indexOf(s) + 1}`;
-+  const id = parentOf(on, from, repo);
-+  const mine = (s) => (s.machine ?? null) === (on ?? null);
-+  const parent = id && sp.find((s) => s.id === id && mine(s));
-+  if (parent) return at(parent);
-+  const first = sp.find((s) => mine(s) && [s.folder, place(s, ps)].map((f) => f?.replace(/\/+$/, "")).includes(repo.main));
-+  return first ? at(first) : null;
++  const found = await Promise.all(sp.filter((s) => (s.machine ?? null) === (on ?? null)).map(async (s) => {
++    const folder = place(s, ps); // where its first terminal is, as the sidebar reads it; else its folder
++    const repo = folder ? await repoOf(folder, on).catch(() => null) : null;
++    return repo && !repo.linked ? { id: s.id, label: `${s.name} · space ${sp.indexOf(s) + 1}`, folder, repo } : null;
++  }));
++  return found.filter(Boolean);
 +}
 +
  const NAMING = "Name a git branch after the deliverable this task asks for: what will exist or be changed when it is done. " +
    "Leave out how the work gets done (investigating, planning, testing, reviewing, asking first). " +
    "Start with the verb of the deliverable (create, add, fix, remove, rename, update...); never with a verb for a step (investigate, explore, plan, review, check). " +
-@@ -560,6 +584,7 @@
+@@ -337,6 +360,9 @@
+     this.dirty = false;
+     this.unpushed = [];
+     this.locked = null;
++    this.roots = undefined; // New: the root spaces it can go in, once read
++    this.target = undefined; // the one picked: undefined, the default; null, none (the repo it opened on)
++    this.parentMenu = false; // their dropdown is open
+     cx.spawn(async (cx) => {
+       try {
+         if (this.on) {
+@@ -350,6 +376,10 @@
+         this.folder = props()?.folder || place(this.space()) || this.userHome;
+         // The repo is set last: Enter does nothing until the warnings it consents to are known.
+         const repo = await repoOf(this.folder, this.on);
++        if (!this.opening && props().action !== "remove") {
++          this.roots = await rootSpaces(this.on);
++          [this.loaded, this.loadedFolder] = [repo, this.folder];
++        }
+         if (repo && !this.opening) this.worktrees = await worktreeSettings(repo, this.userHome, this.on, props().action !== "remove");
+         if (repo && repo.linked && props().action === "remove" && this.worktrees.deleteBranch) this.branch = await branchOf(repo.top, this.on);
+         if (repo && props().action === "remove") {
+@@ -360,6 +390,7 @@
+         if (repo && this.opening) this.list = await checkouts(repo, this.on);
+         if (repo && !this.opening && props().action !== "remove") this.loadSkills(repo, cx);
+         this.repo = repo;
++        this.ready = true; // a root space can be picked: nothing of the loading is left to land
+         cx.notify();
+         // The list (and with it the filter input) only mounts once loading is
+         // done, so the keyboard must move there now — a focus call made while
+@@ -372,6 +403,43 @@
+     });
+   }
+ 
++  // The root space the new worktree goes in and its space nests under: the one picked, else the one
++  // New worktree was opened from (from a worktree's space, the one it nests under), else the shown
++  // one (Linear, Sentry), else the repo's first; null: none (a new repo space, or the top level).
++  defaultRoot() {
++    const roots = this.roots ?? [], main = this.loaded?.main;
++    const mine = (id) => roots.find((x) => x.id === id && x.repo.main === main);
++    return mine(parentOf(this.on, this.space(), this.loaded)) ?? mine(spaces().find((x) => x.active)?.id) ?? roots.find((x) => x.repo.main === main) ?? null;
++  }
++
++  parent() {
++    if (!this.roots) return parentOf(this.on, this.space(), this.repo) ?? null;
++    return (this.target === undefined ? this.defaultRoot() : this.target)?.id ?? null;
++  }
++
++  // A root space picked in the dropdown: its repo's settings and skills replace the others.
++  pickRoot(target, cx) {
++    this.parentMenu = false;
++    if (!this.ready) return;
++    this.target = target;
++    const [repo, folder] = target ? [target.repo, target.folder] : [this.loaded, this.loadedFolder];
++    if (!repo || repo.main === this.repo?.main) { cx.notify(); return; }
++    const gen = (this.gen = (this.gen ?? 0) + 1);
++    this.repo = undefined;
++    this.skills = null;
++    this.error = "";
++    cx.notify();
++    return cx.spawn(async (cx) => {
++      try {
++        const worktrees = await worktreeSettings(repo, this.userHome, this.on, true);
++        if (gen !== this.gen) return;
++        Object.assign(this, { folder, worktrees, repo });
++        this.loadSkills(repo, cx);
++      } catch (error) { if (gen === this.gen) { this.repo = null; this.error = String(error); } }
++      cx.notify();
++    });
++  }
++
+   space() {
+     const p = props() ?? {};
+     return spaces().find((s) => s.id === p.space) ?? (p.folder ? { folder: p.folder, machine: p.machine ?? null, name: "" } : undefined);
+@@ -559,7 +627,9 @@
+     const agent = p.argv ?? (task ? this.worktrees.agent : undefined);
      const setup = this.scripts("setup");
      const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
++    const parent = this.parent();
      if (p.repoSpace) await this.ensureRepoSpace(cx);
-+    rememberParent(this.on, path, this.space(), this.repo);
++    rememberParent(this.on, path, parent);
      run("space.new", { name: this.spaceName.value().trim(), folder: path, machine: this.on ?? "", tab: p.tab, argv, task });
      return "";
    }
-@@ -574,7 +599,10 @@
+@@ -574,7 +644,10 @@
      this.close();
      const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
      if (s) run("space.select", { id: s.id });
 -    else run("space.new", { folder: c.path, machine: this.on ?? "" });
 +    else {
-+      rememberParent(this.on, c.path, this.space(), this.repo);
++      rememberParent(this.on, c.path, this.parent());
 +      run("space.new", { folder: c.path, machine: this.on ?? "" });
 +    }
    }
  
    async remove(cx) {
-@@ -734,7 +762,8 @@
+@@ -629,6 +702,7 @@
+   }
+ 
+   key(e, cx) {
++    if (e.key === "escape" && this.parentMenu) { this.parentMenu = false; cx.notify(); cx.stop_propagation(); return; }
+     if (e.key === "escape") return this.close();
+     if (e.key === "tab" && !this.opening && props()?.action !== "remove") {
+       const order = [this.message, this.input, this.spaceName, this.prefix];
+@@ -734,7 +808,8 @@
              : `A new space on a checkout in ${tilde(this.worktrees.dir, this.userHome)}/. A branch that exists is checked out; a new one starts from origin's default branch.`;
      const blocked = !r || (remove && !r.linked);
      const steps = this.worktrees?.[remove ? "teardown" : "setup"] ?? [];
@@ -104,18 +309,50 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
          : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
      const main = v_flex()
-@@ -742,7 +771,13 @@
+@@ -742,7 +817,36 @@
        .min_w(0)
        .h_full()
        .gap(10)
 -      .child(div().font_semibold().text_color(t.foreground).child(title))
 +      .child(h_flex().gap(8).items_center().min_w(0)
 +        .child(div().font_semibold().text_color(t.foreground).child(title))
-+        // Where its space goes in the sidebar.
-+        .when(!remove && !blocked && !this.opening, (el) => {
-+          const under = parentLabel(this.on, s, r) ?? (props()?.repoSpace ? `a new ${r.name} space` : null);
-+          return el.child(div().flex_none().px(6).rounded(4).bg(t.hover).text_size(11.5).text_color(t.muted).child(under ? `under ${under}` : "top level"));
++        // The root space it goes in: a dropdown of them, with their repos.
++        .when(!remove && !this.opening && (Boolean(r) || Boolean(this.roots?.length)), (el) => {
++          const roots = this.roots ?? [];
++          const at = this.parent();
++          const none = this.loaded && (props()?.repoSpace ? `under a new ${this.loaded.name} space` : `${this.loaded.name}, top level`);
++          const label = roots.find((x) => x.id === at)?.label;
++          const text = label ? `under ${label}` : r === undefined ? "…" : this.target === undefined && !this.loaded ? "choose a space" : none ?? "top level";
++          if (!roots.length) return el.child(div().flex_none().px(6).rounded(4).text_size(11.5).bg(t.hover).text_color(t.muted).child(text));
++          const trigger = h_flex().id("wt-parent").flex_none().h(22).px(8).gap(6).items_center().rounded(5).border(1)
++            .border_color(this.parentMenu ? t.accent : t.input).bg(t.background).text_size(11.5).text_color(t.foreground).cursor_pointer()
++            .hover((st) => st.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
++            .on_click((_e, cx) => { this.parentMenu = !this.parentMenu; cx.notify(); })
++            .child(text)
++            .child(div().text_size(10).text_color(t.dim).child("▾"));
++          const row = (target, name, where, n) => h_flex().id(`wt-parent-${n}`).h(26).flex_none().px(8).gap(8).items_center().rounded(4).cursor_pointer()
++            .text_size(12).text_color(t.foreground).bg((target?.id ?? null) === at ? t.selected : t.popover).hover((st) => st.bg(t.hover))
++            .on_click((_e, cx) => this.pickRoot(target, cx))
++            .child(div().w(12).flex_none().text_color(t.accent).child((target?.id ?? null) === at ? "✓" : ""))
++            .child(div().flex_none().child(name))
++            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(where));
++          const missing = this.loaded && !roots.some((x) => x.repo.main === this.loaded.main);
++          const menu = v_flex().id("wt-parent-list").mt(4).min_w(320).max_h(300).overflow_y_scroll().p(4).gap(1).rounded(6).border(1)
++            .border_color(t.border).bg(t.popover).shadow_lg()
++            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
++            .children(roots.map((x, n) => row(x, x.label, tilde(x.repo.main, this.userHome), n)))
++            .when(Boolean(missing), (m) => m.child(row(null, none, tilde(this.loaded.main, this.userHome), "none")));
++          return el.child(Popup.new("wt-parent-menu", trigger).anchor("top_left").when(this.parentMenu, (p) => p.content(menu)));
 +        }))
        .child(div().text_color(t.muted).child(detail))
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
+@@ -781,6 +885,8 @@
+       .id("worktree")
+       .track_focus(this.handle)
+       .on_key_down((e, cx) => this.key(e, cx))
++      // A press outside the space dropdown closes it.
++      .on_mouse_down("left", (_e, cx) => { if (this.parentMenu) { this.parentMenu = false; cx.notify(); } })
+       .size_full()
+       .items_start()
+       .p(16)

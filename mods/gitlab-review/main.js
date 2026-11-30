@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, Popup } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, run, focused, panes, spaces, terminals, hc, exec, nextCommand, appHome, home, knownAgents, window as appWindow } from "herdr";
+import { theme, props, closeOverlay, openOverlay, run, focused, panes, spaces, terminals, hc, exec, nextCommand, appHome, home, knownAgents, shared, setShared, window as appWindow } from "herdr";
 import * as fs from "fs/promises";
 import { createHash } from "crypto";
 import * as gl from "./gitlab.js";
@@ -13,6 +13,7 @@ import { branchCheckout, installedEditors, openIn, worktreeSetup, HERDR_EDITOR }
 import { agentArgv, agentName } from "./agent.js";
 import { keyLabels } from "./kbd.js";
 import { stackTree } from "./stack.js";
+import { parentKey, parentChoices, defaultParent } from "./parent.js";
 
 
 const MONO = "JetBrains Mono";
@@ -222,6 +223,7 @@ export default class GitlabReview extends View {
     this.editors = null;
     this.editor = null;
     this.editorMenu = false;
+    this.spacePick = null; // asking which space a new worktree's space nests under
     this.actionsMenu = false;
     this.composerMenu = null;
     this.split = false;
@@ -493,6 +495,58 @@ export default class GitlabReview extends View {
     });
   }
 
+  // In the sidebar, a new worktree's space nests under a main checkout's space of its repo: the
+  // shown one by default, asked when the repo has several open. Esc cancels the opening.
+  async rememberParent(cx, path) {
+    const r = await exec("git", ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const main = r.code === 0 ? r.stdout.trim().replace(/\/\.git\/?$/, "") : null;
+    if (!main || main === path.replace(/\/+$/, "")) return;
+    const sp = spaces(), parents = shared("worktree.parents") ?? {};
+    const choices = parentChoices(sp, main);
+    if (!choices.length) return;
+    const first = defaultParent(sp, parents, choices);
+    const id = choices.length < 2 ? first : await new Promise((resolve) => {
+      this.spacePick = { path, choices, sel: Math.max(0, choices.findIndex((c) => c.id === first)), resolve };
+      this.handle.focus();
+      cx.notify();
+    });
+    if (!id) throw new Error("cancelled");
+    setShared("worktree.parents", { ...(shared("worktree.parents") ?? {}), [parentKey(path)]: id });
+  }
+
+  closeSpacePick(id, cx) {
+    const p = this.spacePick;
+    if (!p) return;
+    this.spacePick = null;
+    cx.notify();
+    p.resolve(id);
+  }
+
+  spacePickKey(k, cx) {
+    const p = this.spacePick, n = p.choices.length;
+    if (k === "escape") this.closeSpacePick(null, cx);
+    else if (k === "enter") this.closeSpacePick(p.choices[p.sel].id, cx);
+    else if (k === "down" || k === "j" || k === "tab") { p.sel = (p.sel + 1) % n; cx.notify(); }
+    else if (k === "up" || k === "k" || k === "shift-tab") { p.sel = (p.sel + n - 1) % n; cx.notify(); }
+    else if (/^[1-9]$/.test(k) && Number(k) <= n) this.closeSpacePick(p.choices[Number(k) - 1].id, cx);
+  }
+
+  spacePickModal(t) {
+    const p = this.spacePick;
+    return div().id("space-pick-backdrop").absolute().inset_0().flex().items_center().justify_center().bg("#0000002e")
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.closeSpacePick(null, cx); })
+      .child(v_flex().id("space-pick").w(440).p(14).gap(4).rounded(10).border_1().border_color(t.border).bg(t.popover)
+        .on_mouse_down("left", stop)
+        .child(div().text_size(13).font_semibold().child("Open its space under"))
+        .child(div().pb(6).text_size(12).text_color(t.muted).truncate().child(`${p.path.split("/").pop()}: the sidebar nests it under this space.`))
+        .children(p.choices.map((c, n) => h_flex().id(`space-pick-${n}`).h(28).px(8).gap(10).items_center().rounded(6).cursor_pointer()
+          .bg(n === p.sel ? t.selected : t.popover).hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.closeSpacePick(c.id, cx))
+          .child(div().w(14).text_size(11.5).text_color(t.dim).child(String(n + 1)))
+          .child(div().flex_1().min_w(0).truncate().child(c.label))))
+        .child(div().pt(6).text_size(11).text_color(t.dim).child("↑↓ choose · ↵ open · esc cancel")));
+  }
+
   async openModTab(cx, path, tab, fresh = false) {
     let space = spaces().find((x) => x.folder === path);
     if (space) {
@@ -501,6 +555,7 @@ export default class GitlabReview extends View {
       for (const id of shells) run("tab.close", { id, confirmed: true });
       return;
     }
+    await this.rememberParent(cx, path);
     run("space.new", { folder: path, name: path.split("/").pop(), focus: false });
     for (let i = 0; i < 40 && !(space = spaces().find((x) => x.folder === path)); i++) await new Promise((resolve) => cx.timer.after(50, resolve));
     if (!space) { run("tab.new", tab); return; }
@@ -2169,6 +2224,7 @@ export default class GitlabReview extends View {
 
   onKey(e, cx) {
     const k = e.keystroke.replace(/(^|-)fn-/, "$1");
+    if (this.spacePick) { this.spacePickKey(k, cx); cx.stop_propagation(); return; }
     if (k === "cmd-r" || k === "ctrl-r") { this.reload(cx); cx.stop_propagation(); return; }
     if (this.editorMenu && k === "escape") { this.toggleEditorMenu(cx); cx.stop_propagation(); return; }
     if (this.actionsMenu && k === "escape") { this.toggleActionsMenu(cx); cx.stop_propagation(); return; }
@@ -2516,7 +2572,8 @@ export default class GitlabReview extends View {
       .child(this.footer(t))
       .when(!this.iid && this.peoplePick?.kind === "author", (el) => el.child(this.whoPop(t)))
       .when(Boolean(this.toastText), (el) => el.child(this.toastView(t)))
-      .when(Boolean(this.shortcuts), (el) => el.child(this.shortcutsModal(t)));
+      .when(Boolean(this.shortcuts), (el) => el.child(this.shortcutsModal(t)))
+      .when(Boolean(this.spacePick), (el) => el.child(this.spacePickModal(t)));
   }
 
   localHeader(t, d) {
@@ -3638,12 +3695,15 @@ export default class GitlabReview extends View {
       : [[`${agent}  ⌥↵`, (cx) => (typed ? this.ask(cx) : this.askAboutReview(cx)), n > 0],
         ["GitLab", (cx) => (pending ? this.submit(null, cx, typed ? this.draftPayload(typed) : null) : this.post(cx)), n > 0 && !busy]];
     const mr = this.closable(), mine = d.approvals?.user_has_approved;
-    const finish = (then) => (cx) => this.submit(then, cx, typed ? this.draftPayload(typed) : null);
+    const review = this.local ? this.remote?.state === "opened" : open;
+    const gitlabN = this.local ? d.drafts.length : n;
+    const also = gitlabN ? ` (+ ${gitlabN} comment${gitlabN > 1 ? "s" : ""})` : "";
+    const finish = (then) => (cx) => this.submit(then, cx, typed && !this.local ? this.draftPayload(typed) : null);
     const others = [
-      !this.local && open && (mine
-        ? [`Revoke approval${plus}`, finish("unapprove"), !busy]
-        : [`Approve${plus}`, finish("approve"), !busy && d.approvals?.user_can_approve !== false]),
-      !this.local && open && [`Request changes${plus}`, finish("changes"), !busy],
+      review && (mine
+        ? [`Revoke approval${also}`, finish("unapprove"), !busy]
+        : [`Approve${also}`, finish("approve"), !busy && d.approvals?.user_can_approve !== false]),
+      review && [`Request changes${also}`, finish("changes"), !busy],
       mr?.state === "opened" && [this.closing ? "Closing…" : this.local ? `Close !${mr.iid}` : "Close", (cx) => this.setMrState("close", cx), !this.closing && !this.sending],
       mr?.state === "opened" && !this.local && this.target === GENERAL && [this.closing ? "Closing…" : "Close with the comment", (cx) => this.setMrState("close", cx, typed), !empty && !this.closing && !this.sending],
       mr?.state === "closed" && [this.local ? `Reopen !${mr.iid}` : "Reopen", (cx) => this.setMrState("reopen", cx), !this.closing],
