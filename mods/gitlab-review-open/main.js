@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, openOverlay, run, focused, panes, spaces, exec, theme } from "herdr";
+import { props, closeOverlay, openOverlay, run, focused, panes, spaces, exec, theme, notify } from "herdr";
 
 const LIST = "MRs · ";
 const BRANCH = "Review · ";
@@ -30,12 +30,17 @@ export default class GitlabReviewOpen extends View {
     this.handle = cx.focus_handle();
     if (this.choices) { cx.timer.after(0, () => this.handle.focus()); return; }
     const cwd = focusedCwd();
+    const self = props()?.overlay;
     cx.spawn(async () => {
-      try { await this.open(cwd); } finally { closeOverlay(props().overlay); }
+      let choices = null;
+      try { choices = await this.choicesFor(cwd); } finally { closeOverlay(self); }
+      // The dialog is this same mod, so it gets the same overlay id: open it only once this one is closed.
+      if (choices?.length) openOverlay({ mod: "gitlab-review-open", kind: "dialog", width: 480, height: 96 + ROW_H * choices.length, props: { choices } });
+      else notify({ title: "GitLab review", body: cwd ? `No Git repo in ${cwd}, it may have been removed` : "No folder in focus", level: "warning" });
     });
   }
 
-  async open(cwd) {
+  async choicesFor(cwd) {
     const git = (dir, args) => exec("git", ["-C", dir, ...args]).catch(() => null);
     const r = cwd ? await git(cwd, ["rev-parse", "--show-toplevel"]) : null;
     const top = r?.code === 0 ? r.stdout.trim() : null;
@@ -53,9 +58,7 @@ export default class GitlabReviewOpen extends View {
     }) : [];
     const others = tabs.filter((x) => !here.some((c) => c.name === x.tab.name))
       .map((x) => ({ kind: "go", title: `Go to ${x.tab.name}`, where: x.space.name, space: x.space.id, tab: x.tab.id }));
-    const choices = [...here, ...others];
-    if (!choices.length) return;
-    openOverlay({ mod: "gitlab-review-open", kind: "dialog", width: 480, height: 96 + ROW_H * choices.length, props: { choices } });
+    return [...here, ...others];
   }
 
   go(space, tab) {
