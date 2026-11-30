@@ -137,28 +137,16 @@ ul { margin: 0; }
 .demo .peek.two { height: 280px; }
 .demo .peek + .peek { margin-top: 22px; height: 220px; }
 
-/* The workflow, a real sequence */
-.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 44px; }
-.flow div { padding: 16px 16px 18px; border-radius: 10px; background: var(--panel); border: 1.5px solid var(--line); font-size: 27px; line-height: 1.2; display: flex; flex-direction: column; gap: 8px; }
-.flow div small { font: 400 15px var(--mono); color: var(--muted); }
-.flow div.gate { border-color: var(--blocked); box-shadow: inset 0 -5px 0 var(--blocked); }
-.legend { display: flex; gap: 36px; margin-top: 24px; font-size: 22px; color: var(--muted); align-items: center; }
-.legend .swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; background: var(--blocked); margin-right: 8px; vertical-align: middle; }
 
 /* Rows: a short name, then what it means */
 .rows { display: grid; gap: 14px; margin-top: 44px; }
 .rows div { display: grid; grid-template-columns: 230px 1fr; gap: 18px; align-items: baseline; padding-bottom: 14px; border-bottom: 1.5px solid var(--line); }
 .rows b { font-size: 30px; font-weight: 600; }
 .rows span { font-size: 28px; color: var(--muted); }
-
-.patch { display: grid; grid-template-columns: 1fr 400px; gap: 56px; }
-.patch .peek { height: 340px; }
+.rows.tight { margin-top: 18px; gap: 10px; }
+.rows.tight div { grid-template-columns: 170px 1fr; padding-bottom: 10px; }
 
 /* Mods */
-.anatomy { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 44px; }
-.anatomy pre { margin: 0; font: 400 24px/1.6 var(--mono); background: #1c242d; color: #dfe4ea; border-radius: 12px; padding: 24px 28px; }
-.anatomy pre .c { color: #8d98a5; }
-.anatomy h3 { margin-bottom: 12px; font-size: 26px; }
 .built { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 200px; gap: 16px; margin-top: 40px; }
 .mod { padding: 20px 20px; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
 .mod header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -167,9 +155,9 @@ ul { margin: 0; }
 .mod kbd { font-size: 15px; }
 .built .peek { height: 100%; }
 
-.try pre { margin: 34px 0 0; font: 400 26px/1.6 var(--mono); background: #1c242d; color: #dfe4ea; border-radius: 12px; padding: 26px 32px; }
-.try pre .c { color: #8d98a5; }
-.links { display: flex; gap: 40px; margin-top: 28px; font: 400 24px var(--mono); }
+.links { display: grid; gap: 26px; margin-top: 48px; font: 400 26px var(--mono); }
+.links div { display: grid; gap: 4px; }
+.links small { font: 600 18px var(--display); color: var(--muted); }
 .links a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 6px; }
 
 /* Speaker notes drawer (N) */
@@ -287,39 +275,53 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
 
 <!-- ============================================================ HERDR -->
 
-<section class="slide" data-section="Agents" data-time="45" data-title="Who needs me?">
-  <h2>Who needs me?</h2>
-  <div class="states">
-    <div class="state-card"><span class="dot working"></span><h3>Working</h3><p>Leave it alone</p></div>
-    <div class="state-card"><span class="dot blocked"></span><h3>Blocked</h3><p>Waiting for you</p></div>
-    <div class="state-card"><span class="dot done"></span><h3>Done</h3><p>Finished, not seen yet</p></div>
-    <div class="state-card"><span class="dot"></span><h3>Idle</h3><p>Nothing going on</p></div>
-  </div>
-  <p class="small gap-l"><kbd>⌘[</kbd> <kbd>⌘]</kbd> previous or next agent, a click to peek</p>
-  <aside class="notes"><ul>
-    <li>Les 4 statuts</li>
-    <li>⌘[ ⌘] pour passer d'un agent à l'autre</li>
-    <li>Clic = peek sans quitter l'onglet</li>
-  </ul></aside>
-</section>
-
-<section class="slide" data-section="Agents" data-time="60" data-title="What it fixes">
+<section class="slide" data-section="Agents" data-time="75" data-title="Herdr fixes: who needs me?">
   <div class="split">
     <div>
-      <h2>What it fixes</h2>
+      <h2>Herdr fixes: who needs me?</h2>
       <div class="fixes">
-        <span class="was">Who is waiting?</span><i>→</i><span class="now"><span class="dot blocked"></span>a red dot</span>
-        <span class="was">Is it done?</span><i>→</i><span class="now"><span class="dot done"></span>a green dot</span>
-        <span class="was">Hunting for the terminal</span><i>→</i><span class="now"><kbd>⌘]</kbd></span>
+        <span class="was">Who is waiting?</span><i>→</i><span class="now"><span class="dot blocked"></span>Blocked</span>
+        <span class="was">Is it done?</span><i>→</i><span class="now"><span class="dot done"></span>Done, not seen yet</span>
+        <span class="was">Still going?</span><i>→</i><span class="now"><span class="dot working"></span>Working, leave it</span>
+        <span class="was">Nothing going on</span><i>→</i><span class="now"><span class="dot"></span>Idle</span>
+        <span class="was">Hunting for the terminal</span><i>→</i><span class="now"><kbd>⌘[</kbd> <kbd>⌘]</kbd> a click to peek</span>
         <span class="was">Sub-agents you never see</span><i>→</i><span class="now">in the list</span>
-        <span class="was">Closing the laptop</span><i>→</i><span class="now">still running</span>
       </div>
     </div>
     <figure class="peek"><figcaption><span class="dot working"></span><b>t3</b> the-team</figcaption><img data-cat="4bAEIAB84zPwc" alt="An office full of cats at computers"></figure>
   </div>
   <aside class="notes"><ul>
-    <li>Avant / après, ligne par ligne</li>
+    <li>Chaque question → un statut : Blocked (rouge), Done (vert), Working</li>
+    <li>Idle = gris, rien en cours</li>
+    <li>⌘[ ⌘] pour passer d'un agent à l'autre, clic = peek sans quitter l'onglet</li>
     <li>Insister : les sous-agents apparaissent aussi</li>
+  </ul></aside>
+</section>
+
+<section class="slide" data-section="Agents" data-time="90" data-title="Herdr's worktrees today">
+  <div class="split">
+    <div>
+      <h2>Herdr's worktrees today</h2>
+      <ul class="plain pain gap">
+        <li>No first message for the agent</li>
+        <li>No setup script per repo</li>
+        <li>A worktree made by an agent gets no space</li>
+      </ul>
+      <h3 class="gap">Changing it without forking Herdr</h3>
+      <div class="rows tight">
+        <div><b>Herdr</b><span>resets its mods at every start</span></div>
+        <div><b>Patcher</b><span>applies my changes again</span></div>
+        <div><b>An update</b><span>breaks a patch? A toast says so</span></div>
+      </div>
+    </div>
+    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t6</b> almost</figcaption><img data-cat="5f3XPhSmHYtG0pt8ec" alt="A cat failing to reach food on a board"></figure>
+  </div>
+  <aside class="notes"><ul>
+    <li>Herdr a un « New worktree », c'est une bonne base</li>
+    <li>Ce qui me manquait : premier message, setup, worktrees créés par l'agent</li>
+    <li>Mais on ne peut pas modifier les mods de Herdr directement : il les réécrit à chaque démarrage</li>
+    <li>Le patcher garde mes changements en patchs et les réapplique</li>
+    <li>Une mise à jour qui casse un patch : notification</li>
   </ul></aside>
 </section>
 
@@ -349,126 +351,35 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   </ul></aside>
 </section>
 
-<!-- ============================================================ WORKTREES -->
-<section class="slide" data-section="Worktrees" data-time="60" data-title="Herdr's worktrees today">
-  <div class="split">
-    <div>
-      <h2>Herdr's worktrees today</h2>
-      <ul class="plain pain gap">
-        <li>No first message for the agent</li>
-        <li>No setup script per repo</li>
-        <li>A worktree made by an agent gets no space</li>
-      </ul>
-    </div>
-    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t6</b> almost</figcaption><img data-cat="5f3XPhSmHYtG0pt8ec" alt="A cat failing to reach food on a board"></figure>
-  </div>
-  <aside class="notes"><ul>
-    <li>Herdr a un « New worktree », c'est une bonne base</li>
-    <li>Ce qui me manquait : premier message, setup, worktrees créés par l'agent</li>
-    <li>Mais on ne peut pas modifier les mods de Herdr directement…</li>
-  </ul></aside>
-</section>
-
-<section class="slide" data-section="Worktrees" data-time="45" data-title="Changing Herdr without forking it">
-  <div class="patch">
-    <div>
-      <h2>Changing Herdr without forking it</h2>
-      <div class="rows">
-        <div><b>Herdr</b><span>resets its mods at every start</span></div>
-        <div><b>Patcher</b><span>applies my changes again</span></div>
-        <div><b>An update</b><span>breaks a patch? A toast says so</span></div>
-      </div>
-    </div>
-    <figure class="peek"><figcaption><span class="dot blocked"></span><b>t7</b> herdr-update</figcaption><img data-cat="xM9K5ef5Hy3pC" alt="A cat pushing a cup off a table"></figure>
-  </div>
-  <aside class="notes"><ul>
-    <li>Herdr réécrit ses mods à chaque démarrage</li>
-    <li>Le patcher garde mes changements en patchs et les réapplique</li>
-    <li>Une mise à jour qui casse un patch : notification</li>
-  </ul></aside>
-</section>
-
-<section class="slide" data-section="Worktrees" data-time="60" data-title="New worktree, patched">
-  <h2>New worktree, patched</h2>
-  <div class="rows">
-    <div><b><kbd>⌘⇧N</kbd></b><span>from any terminal of the repo</span></div>
-    <div><b>Message</b><span>the agent's first task, skills in one click</span></div>
-    <div><b>Branch</b><span>named by Haiku</span></div>
-    <div><b>Setup</b><span>the repo's script, then the agent starts</span></div>
-    <div><b>Sync</b><span>an agent's own worktrees get a space</span></div>
-  </div>
-  <aside class="notes"><ul>
-    <li>⌘⇧N, écrire le message, cliquer un skill</li>
-    <li>Branche proposée par Haiku</li>
-    <li>Setup par repo (.herdr/settings.json)</li>
-    <li>worktree-sync pour les worktrees créés par un agent</li>
-  </ul></aside>
-</section>
-
 <!-- ============================================================ MODS -->
-<section class="slide" data-section="Mods" data-time="45" data-title="Mods">
-  <h2>Mods</h2>
-  <p class="lede gap-s">JavaScript that Herdr runs in a pane, a tab or a popup.</p>
-  <div class="anatomy">
-    <div><h3>Herdr</h3><pre>mods/excalidraw/
-  mod.json
-  main.js</pre></div>
-    <div><h3>My addition</h3><pre>mods/excalidraw/
-  mcp/server.mjs
-<span class="c"># tools for the agent,</span>
-<span class="c"># drives Herdr with herdr-app</span></pre></div>
-  </div>
-  <aside class="notes"><ul>
-    <li>mod.json + main.js : le format de Herdr</li>
-    <li>mcp/ : c'est moi, pas Herdr</li>
-    <li>Un serveur MCP ajouté à Claude (claude mcp add), qui pilote Herdr via herdr-app</li>
-  </ul></aside>
-</section>
-
-<section class="slide" data-section="Mods" data-time="90" data-title="What I built">
-  <h2>What I built</h2>
+<section class="slide" data-section="Mods" data-time="90" data-title="Some custom mods I made">
+  <h2>Some custom mods I made</h2>
   <div class="built">
     <div class="mod"><header><h3>Worktree</h3><kbd>⌘⇧N</kbd></header><p>Message, skills, setup</p></div>
     <div class="mod"><header><h3>Linear</h3><kbd>⌘⇧I</kbd></header><p>Issues, an agent on one</p></div>
     <div class="mod"><header><h3>GitLab</h3><kbd>⌘⇧G</kbd></header><p>Merge requests, an agent per branch</p></div>
     <div class="mod"><header><h3>Sentry</h3><kbd>⌘⇧S</kbd></header><p>Errors, an agent on one</p></div>
     <div class="mod"><header><h3>HTTP</h3><kbd>⌘⇧H</kbd></header><p>The agent writes requests, I send them</p></div>
-    <div class="mod"><header><h3>Excalidraw</h3><kbd>⌘⇧E</kbd></header><p>The agent draws, I edit</p></div>
+    <div class="mod"><header><h3>Excalidraw</h3><kbd>⌘L</kbd></header><p>The agent draws, I edit</p></div>
     <div class="mod"><header><h3>Code</h3><kbd>⌘E</kbd></header><p>Diff, comments to the agent</p></div>
     <figure class="peek"><figcaption><span class="dot working"></span><b>t8</b> convoy</figcaption><img data-cat="jPfof9eZq78nNwuQEU" alt="Cats riding a toy train escorted by a motorbike"></figure>
   </div>
   <aside class="notes"><ul>
+    <li>Des mods : du JavaScript que Herdr affiche dans un pane, un onglet ou un popup</li>
     <li>Un mot par mod, on les verra en démo</li>
     <li>Le motif : un écran pour moi, un accès pour l'agent</li>
   </ul></aside>
 </section>
 
-<!-- ============================================================ WORKFLOW -->
-<section class="slide" data-section="Workflow" data-time="75" data-title="One workflow, issue to release">
-  <div class="split" style="grid-template-columns: 1fr 300px">
-    <h2>One workflow, issue to release</h2>
-    <figure class="peek" style="height:210px"><figcaption><span class="dot blocked"></span><b>t9</b> wait</figcaption><img data-cat="uFimtvDocz9N9xEp9i" alt="A cartoon cat saying wait a minute"></figure>
-  </div>
-  <div class="flow">
-    <div class="gate"><small>1</small>Questions</div>
-    <div class="gate"><small>2</small>Risk</div>
-    <div class="gate"><small>3</small>Spec</div>
-    <div><small>4</small>Merge requests</div>
-    <div><small>5</small>CI and reviews</div>
-    <div class="gate"><small>6</small>Deploy</div>
-    <div><small>7</small>Recap</div>
-    <div><small>8</small>Cleanup</div>
-  </div>
-  <div class="legend"><span><span class="swatch"></span>waits for me</span><span><code>workflow-linear-build</code>, or <code>workflow-build</code> without Linear</span></div>
+<!-- ============================================================ DEMOS -->
+<section class="slide" data-section="Demos" data-time="15" data-title="Some workflow examples" style="justify-content: center">
+  <h2>Some workflow examples</h2>
   <aside class="notes"><ul>
     <li>Des skills Claude, les mêmes à chaque fois</li>
-    <li>En rouge : l'agent attend mon ok, il passe Blocked</li>
-    <li>Le reste tourne seul</li>
     <li>On passe aux démos</li>
   </ul></aside>
 </section>
 
-<!-- ============================================================ DEMOS -->
 <section class="slide demo" data-section="Demos" data-time="150" data-title="Demo: Linear">
   <div class="demo-grid">
     <div>
@@ -539,48 +450,21 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   </ul></aside>
 </section>
 
-<section class="slide demo" data-section="Demos" data-time="150" data-title="Demo: no issue">
-  <div class="demo-grid">
-    <div>
-      <h2>Demo</h2>
-      <p class="what">No issue, same workflow</p>
-      <ol class="steps">
-        <li><kbd>⌘⇧N</kbd> a message, <code>workflow-build</code></li>
-        <li>It keeps me posted</li>
-        <li><kbd>⌘E</kbd> the diff, comments back to it</li>
-        <li><kbd>⌘⇧E</kbd> it draws, I move things</li>
-      </ol>
-      <p class="fallback">Plan B: skip it</p>
-    </div>
-    <div>
-      <figure class="peek"><figcaption><span class="dot working"></span><b>t13</b> bongo</figcaption><img data-cat="sthmCnCpfr8M8jtTQy" alt="Bongo cat tapping a table"></figure>
-    </div>
-  </div>
-  <aside class="notes"><ul>
-    <li>Avant : MCP excalidraw branché (/mcp)</li>
-    <li>⌘⇧N avec un message + workflow-build</li>
-    <li>Montrer les updates de l'agent</li>
-    <li>⌘E : diff, commenter, envoyer</li>
-    <li>Lui demander de dessiner, bouger une boîte, « qu'est-ce que j'ai changé ? »</li>
-  </ul></aside>
-</section>
-
 <!-- ============================================================ TRY IT -->
 <section class="slide try" data-section="Try it" data-time="30" data-title="Try it">
   <div class="split">
     <div>
       <h2>Try it</h2>
-      <pre><span class="c"># install Herdr from herdr.dev</span>
-<span class="c"># New worktree, one agent in each</span>
-<span class="c"># watch the dots</span></pre>
-      <div class="links"><a href="https://herdr.dev">herdr.dev</a><a href="https://github.com/flozero/herdr-mods">github.com/flozero/herdr-mods</a></div>
+      <div class="links">
+        <div><small>Herdr</small><a href="https://herdr.dev">herdr.dev</a></div>
+        <div><small>Mine</small><a href="https://github.com/flozero/herdr-mods">github.com/flozero/herdr-mods</a></div>
+      </div>
       <p class="lede gap-l">Questions?</p>
     </div>
-    <figure class="peek" style="height:380px"><figcaption><span class="dot blocked"></span><b>t14</b> questions</figcaption><img data-cat="CwWYDU9YQHDnG" alt="A gang of cats walking toward the camera"></figure>
+    <figure class="peek" style="height:380px"><figcaption><span class="dot blocked"></span><b>t14</b> questions</figcaption><img data-cat="Nm8ZPAGOwZUQM" alt="A kitten thinking, paw on its chin"></figure>
   </div>
   <aside class="notes"><ul>
-    <li>Commencer par les worktrees de Herdr, sans mes mods</li>
-    <li>Mes mods si vous voulez aller plus loin</li>
+    <li>Commencer par les worktrees de Herdr, sans mods</li>
     <li>Questions</li>
   </ul></aside>
 </section>
