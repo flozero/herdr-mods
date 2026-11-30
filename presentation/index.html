@@ -247,7 +247,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
     <li>Space = un repo ou un worktree, imbriqués</li>
     <li>Onglets et panes : terminaux ou mods</li>
     <li>La liste des agents, tous spaces confondus</li>
-    <li>Mods : du JavaScript que Herdr affiche, on y revient</li>
+    <li>Mods : du JavaScript que Herdr affiche, j'y reviens</li>
     <li>Core : un process séparé qui garde les terminaux</li>
     <li>Fermer la fenêtre, crash de l'UI : les agents continuent</li>
     <li>Même chose sur une machine SSH</li>
@@ -260,6 +260,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
       <h2>You already run agents in worktrees</h2>
       <ul class="plain pain gap">
         <li>Five worktrees, five terminals</li>
+        <li>Five VS Code windows</li>
         <li>Which one is waiting for you?</li>
         <li>Which one finished ten minutes ago?</li>
       </ul>
@@ -268,7 +269,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   </div>
   <aside class="notes"><ul>
     <li>Qui utilise déjà des worktrees ? (mains levées)</li>
-    <li>Le problème : on perd le fil, qui attend, qui a fini</li>
+    <li>Le problème : je perds le fil, qui attend, qui a fini</li>
     <li>C'est ce que Herdr règle</li>
   </ul></aside>
 </section>
@@ -284,7 +285,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
         <span class="was">Is it done?</span><i>→</i><span class="now"><span class="dot done"></span>Done, not seen yet</span>
         <span class="was">Still going?</span><i>→</i><span class="now"><span class="dot working"></span>Working, leave it</span>
         <span class="was">Nothing going on</span><i>→</i><span class="now"><span class="dot"></span>Idle</span>
-        <span class="was">Hunting for the terminal</span><i>→</i><span class="now"><kbd>⌘[</kbd> <kbd>⌘]</kbd> a click to peek</span>
+        <span class="was">Hunting for the terminal</span><i>→</i><span class="now"><kbd>⌘[</kbd> <kbd>⌘]</kbd> a keystroke away</span>
         <span class="was">Sub-agents you never see</span><i>→</i><span class="now">in the list</span>
       </div>
     </div>
@@ -293,35 +294,36 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   <aside class="notes"><ul>
     <li>Chaque question → un statut : Blocked (rouge), Done (vert), Working</li>
     <li>Idle = gris, rien en cours</li>
-    <li>⌘[ ⌘] pour passer d'un agent à l'autre, clic = peek sans quitter l'onglet</li>
+    <li>⌘[ ⌘] pour passer d'un agent à l'autre, à une touche</li>
     <li>Insister : les sous-agents apparaissent aussi</li>
   </ul></aside>
 </section>
 
-<section class="slide" data-section="Agents" data-time="90" data-title="Herdr's worktrees today">
+<section class="slide" data-section="Agents" data-time="90" data-title="Herdr's worktrees are broken">
   <div class="split">
     <div>
-      <h2>Herdr's worktrees today</h2>
-      <ul class="plain pain gap">
-        <li>No first message for the agent</li>
-        <li>No setup script per repo</li>
-        <li>A worktree made by an agent gets no space</li>
-      </ul>
-      <h3 class="gap">Changing it without forking Herdr</h3>
+      <h2>Herdr's worktrees are broken, so I changed them</h2>
+      <h3 class="gap">The patcher</h3>
       <div class="rows tight">
-        <div><b>Herdr</b><span>resets its mods at every start</span></div>
+        <div><b>Herdr</b><span>resets its native mods at every change</span></div>
         <div><b>Patcher</b><span>applies my changes again</span></div>
-        <div><b>An update</b><span>breaks a patch? A toast says so</span></div>
       </div>
+      <h3 class="gap">What I added</h3>
+      <ul class="plain gap-s">
+        <li>Worktree paths per project</li>
+        <li>A script on start, a script on close</li>
+        <li>Claude starts with a message for this worktree</li>
+      </ul>
     </div>
     <figure class="peek"><figcaption><span class="dot blocked"></span><b>t6</b> almost</figcaption><img data-cat="5f3XPhSmHYtG0pt8ec" alt="A cat failing to reach food on a board"></figure>
   </div>
   <aside class="notes"><ul>
-    <li>Herdr a un « New worktree », c'est une bonne base</li>
-    <li>Ce qui me manquait : premier message, setup, worktrees créés par l'agent</li>
-    <li>Mais on ne peut pas modifier les mods de Herdr directement : il les réécrit à chaque démarrage</li>
-    <li>Le patcher garde mes changements en patchs et les réapplique</li>
-    <li>Une mise à jour qui casse un patch : notification</li>
+    <li>Le « New worktree » natif de Herdr ne suffit pas, j'ai dû le changer</li>
+    <li>Les mods natifs de Herdr sont réécrits à chaque changement : je ne peux pas les modifier directement</li>
+    <li>D'où le patcher : mes changements en patchs, réappliqués à chaque fois.</li>
+    <li>Chemins de worktree par projet : .herdr/settings.json, ou ses réglages perso</li>
+    <li>Script de démarrage (setup) et de fermeture (teardown) du worktree</li>
+    <li>Claude démarre avec un premier message propre au worktree (l'issue, le contexte)</li>
   </ul></aside>
 </section>
 
@@ -352,8 +354,8 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
 </section>
 
 <!-- ============================================================ MODS -->
-<section class="slide" data-section="Mods" data-time="90" data-title="Some custom mods I made">
-  <h2>Some custom mods I made</h2>
+<section class="slide" data-section="Mods" data-time="90" data-title="Some custom mods I made for myself">
+  <h2>Some custom mods I made for myself</h2>
   <div class="built">
     <div class="mod"><header><h3>Worktree</h3><kbd>⌘⇧N</kbd></header><p>Message, skills, setup</p></div>
     <div class="mod"><header><h3>Linear</h3><kbd>⌘⇧I</kbd></header><p>Issues, an agent on one</p></div>
@@ -366,7 +368,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   </div>
   <aside class="notes"><ul>
     <li>Des mods : du JavaScript que Herdr affiche dans un pane, un onglet ou un popup</li>
-    <li>Un mot par mod, on les verra en démo</li>
+    <li>Un mot par mod, je les montre en démo</li>
     <li>Le motif : un écran pour moi, un accès pour l'agent</li>
   </ul></aside>
 </section>
@@ -376,7 +378,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   <h2>Some workflow examples</h2>
   <aside class="notes"><ul>
     <li>Des skills Claude, les mêmes à chaque fois</li>
-    <li>On passe aux démos</li>
+    <li>Je passe aux démos</li>
   </ul></aside>
 </section>
 
@@ -465,6 +467,7 @@ body.presenter .presenter-panel { display: flex; flex-direction: column; gap: 16
   </div>
   <aside class="notes"><ul>
     <li>Commencer par les worktrees de Herdr, sans mods</li>
+    <li>Mes mods sur GitHub si vous voulez aller plus loin</li>
     <li>Questions</li>
   </ul></aside>
 </section>
