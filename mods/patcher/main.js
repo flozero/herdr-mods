@@ -11,7 +11,7 @@ const COPIES = [
   { from: "mods/workspace-status", to: "mods/my-workspace-status" },
   { from: "layouts/main.json", to: "layouts/my-main.json" },
 ];
-const PATCHES = ["use-patched-copies", "sync-new-worktrees", "worktree-settings", "remove-locked-worktrees", "new-worktree-dialog", "new-space-here", "sync-existing-worktrees", "typed-branch-prefix", "configurable-agent", "statusbar", "worktree-skills", "worktree-parent-space"];
+const PATCHES = ["use-patched-copies", "sync-new-worktrees", "worktree-settings", "remove-locked-worktrees", "new-worktree-dialog", "new-space-here", "sync-existing-worktrees", "typed-branch-prefix", "configurable-agent", "statusbar", "worktree-skills", "worktree-parent-space", "space-status-dot"];
 const STACKS = ["", "0.1.18/"];
 const LAYOUT = "my-main";
 

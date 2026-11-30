@@ -35,6 +35,7 @@ function element() {
     if (method === "node") return node;
     return (...args) => {
       if (method === "id") node.id = args[0];
+      if (method === "tooltip") node.tooltip = args[0];
       if (method === "child" || method === "content") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child) => child?.node ?? child));
       if (method === "when" && args[0]) args[1](el);
@@ -468,4 +469,41 @@ test("a worktree's space menu has Move under…, listing its repo's other main c
   assert.deepEqual(labels(), ["← Back", "✓ app-poc · space 1", "app-as-usual · space 2"]);
   m.choose(2, cx);
   assert.equal(store["worktree.parents"][JSON.stringify([null, wt])], "B");
+});
+
+test("each space's row ends with its own agents' state, Needs you when blocked, a worktree's too; the tooltip names them", { skip }, () => {
+  const sp = [
+    { id: "A", name: "app", folder: "/home/user/dev/app", machine: null, tabs: [], active: true, status: "working" },
+    { id: "W", name: "fix", folder: "/home/user/dev/app/.claude/worktrees/fix", machine: null, tabs: [], active: false, status: "blocked" },
+    { id: "S", name: "shells", folder: "/home/user", machine: null, tabs: [], active: false, status: null },
+  ];
+  const list = [
+    { space: "A", status: "working", pane_name: null, tab_name: "og tags", title: "claude" },
+    { space: "W", status: "blocked", pane_name: "docs nav", tab_name: "1", title: "claude" },
+    { space: "W", status: "idle", pane_name: null, tab_name: "2", title: "codex" },
+  ];
+  const g = {
+    View: class {}, div: element, svg: element, v_flex: element, h_flex: element, ScrollHandle: class {},
+    spaces: () => structuredClone(sp), panes: () => [], agents: () => structuredClone(list), machines: () => [{ name: null, layout: "ready" }],
+    run: () => {}, openOverlay: () => {}, exec: async () => ({ code: 0, stdout: "", stderr: "" }), hc: async () => ({}), theme: () => ({}),
+    shared: () => undefined, setShared: () => {}, watchFolder: async () => [], window: () => ({ platform: "macos" }), layout: () => ({}),
+  };
+  const Spaces = new Function(...Object.keys(g), `${sourceOf("spaces")}; return Spaces;`)(...Object.values(g));
+  const s = new Spaces();
+  const dot = (id) => {
+    const find = (n) => (n?.id === `state-${id}` ? n : (n?.children ?? []).map(find).find(Boolean));
+    const w = sp.find((x) => x.id === id);
+    return find(s.row({ w, i: 0, g: null, tree: id === "W" ? "└─" : null }, {}).node);
+  };
+  assert.equal(dot("A").tooltip, "og tags · working");
+  assert.equal(dot("W").tooltip, "docs nav · needs you");
+  assert.equal(dot("S"), undefined);
+  // Blocked: "Needs you" on the row, as in the agents list; working: no words.
+  assert.match(textOf(s.row({ w: sp[1], i: 1, g: null, tree: "└─" }, {}).node), /Needs you/);
+  assert.doesNotMatch(textOf(s.row({ w: sp[0], i: 0, g: null, tree: null }, {}).node), /Needs you/);
+  // No branch on the right, even one the name doesn't say; ahead/behind and another repo's name stay.
+  const tail = (w, tree) => textOf(s.row({ w, i: 0, g: { name: "app", branch: "me/fix", ahead: 2, behind: 0 }, tree }, {}).node);
+  assert.doesNotMatch(tail(sp[1], "└─"), /me\/fix/);
+  assert.match(tail({ ...sp[0], name: "poc" }, null), /app/);
+  assert.match(tail(sp[0], null), /\u21912/);
 });
