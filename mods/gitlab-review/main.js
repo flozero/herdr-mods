@@ -3426,11 +3426,27 @@ export default class GitlabReview extends View {
     const shown = this.shownFiles(d);
     if (!shown.length) return v_flex().flex_1().items_center().justify_center().text_color(t.dim).child("No match");
     const file = (shown.find((x) => x.index === this.file) ?? shown[0]).f;
-    const threadsOf = (f) => d.threads.filter((x) => {
-      const p = humanNotes(x)[0]?.position;
-      return p && (p.new_path === f.new_path || p.old_path === f.old_path);
-    });
     const split = this.newOnly(d);
+    const byPath = new Map();
+    const add = (map, key, x) => { if (!key) return; const list = map.get(key); if (list) { if (!list.includes(x)) list.push(x); } else map.set(key, [x]); };
+    for (const x of d.threads) {
+      const p = humanNotes(x)[0]?.position;
+      if (p) { add(byPath, p.new_path, x); add(byPath, p.old_path, x); }
+    }
+    const threadsOf = (f) => {
+      const a = byPath.get(f.new_path) ?? [], b = f.old_path !== f.new_path ? byPath.get(f.old_path) ?? [] : [];
+      return b.length ? [...a, ...b.filter((x) => !a.includes(x))] : a;
+    };
+    const pendingBy = new Map();
+    for (const x of [...d.drafts, ...(this.local ? this.notes : [])]) {
+      const p = x.position;
+      if (p && (p.new_line || p.old_line)) { add(pendingBy, p.new_path, x); add(pendingBy, p.old_path, x); }
+    }
+    const pendingOf = (f) => {
+      const a = pendingBy.get(f.new_path) ?? [], b = f.old_path !== f.new_path ? pendingBy.get(f.old_path) ?? [] : [];
+      return a.length + b.filter((x) => !a.includes(x)).length;
+    };
+    const reviewed = split ? d.files.length - d.files.filter((x) => d.since?.has(x.new_path)).length : 0;
     const newCount = split ? d.sinceFiles.length : 0;
     const heading = (id, text, count) => h_flex().id(id).px(12).pt(8).pb(3).gap(6).items_center().text_size(10.5).font_semibold().text_color(t.dim)
       .child(text).child(div().font_normal().child(String(count)));
@@ -3440,8 +3456,8 @@ export default class GitlabReview extends View {
       .when(Boolean(toggle), (el) => el.child(toggle))
       .children(shown.flatMap(({ f, index: n, hits }, at) => {
         const head = !split ? [] : n < newCount && at === 0 ? [heading("fh-new", "NEW SINCE YOUR LAST VISIT", newCount)]
-          : n >= newCount && (at === 0 || shown[at - 1].index < newCount) ? [heading("fh-old", "ALREADY REVIEWED", d.files.length - d.files.filter((x) => d.since?.has(x.new_path)).length)] : [];
-        return [...head, this.fileRow(t, d, f, n, hits, file, threadsOf)];
+          : n >= newCount && (at === 0 || shown[at - 1].index < newCount) ? [heading("fh-old", "ALREADY REVIEWED", reviewed)] : [];
+        return [...head, this.fileRow(t, d, f, n, hits, file, threadsOf, pendingOf)];
       }));
     return h_flex().flex_1().min_h(0).items_start()
       .on_size_change((size, cx) => {
@@ -3451,15 +3467,15 @@ export default class GitlabReview extends View {
       .child(list).child(this.diffView(t, d, file, threadsOf(file)));
   }
 
-  fileRow(t, d, f, n, hits, file, threadsOf) {
+  fileRow(t, d, f, n, hits, file, threadsOf, pendingOf) {
         const on = f === file;
         const dim = on && this.area === "code";
         const parts = f.new_path.split("/");
-        const count = threadsOf(f).length;
-        const onFile = (p) => p && (p.new_line || p.old_line) && (p.new_path === f.new_path || p.old_path === f.old_path);
-        const pending = d.drafts.filter((x) => onFile(x.position)).length + (this.local ? this.notes.filter((x) => onFile(x.position)).length : 0);
+        const mine = threadsOf(f);
+        const count = mine.length;
+        const pending = pendingOf(f);
         const viewed = this.isViewed(d, f);
-        const posted = threadsOf(f).reduce((n, x) => n + humanNotes(x).filter((y) => y.author?.username === this.user?.username).length, 0);
+        const posted = mine.reduce((n, x) => n + humanNotes(x).filter((y) => y.author?.username === this.user?.username).length, 0);
         return h_flex().id(`f-${n}`).mx(4).px(8).h(28).gap(6).items_center().rounded(6).cursor_pointer()
           .when(on, (el) => el.bg(dim ? t.hover : t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
           .on_mouse_down("left", stop).on_click((_e, cx) => { this.file = n; this.jump = null; this.cursor = null; this.area = "files"; this.handle.focus(); cx.notify(); })
