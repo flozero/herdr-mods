@@ -2995,31 +2995,11 @@ export default class Linear extends View {
     if (!issue) return this.empty(t, this.loading.has(`d:${id}`) ? tr.loading : `${id}`);
     const hist = { ...tr.hist, priorityName: { 0: tr.noPriority, ...tr.priority } };
     const entries = d ? historyEntries(d.issue, d.history, hist) : [];
-    const rel = d?.relations;
     const secs = Doc.sections(issue.description ?? "");
     const thr = d ? Doc.threads(d.comments) : null;
     const editing = this.issueEdit?.id === id;
     const narrow = this.width < NARROW;
     const maxW = Math.max(160, this.width - 40 - (narrow ? 0 : SIDEBAR_W));
-    const relRow = (x, n, kind) => h_flex().id(`rel-${kind}-${x.id}-${n}`).h(26).px(8).gap(8).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
-      .on_click((_e, cx) => this.openDetail(x.identifier, cx, false))
-      .when(CLOSED.has(x.state?.type), (el) => el.opacity(0.5))
-      .child(svg(stateIcon(x.state)).size(13).flex_none().text_color(x.state?.color ?? t.dim))
-      .child(div().w(64).flex_none().text_size(11.5).text_color(t.dim).child(x.identifier))
-      .child(div().flex_1().min_w(0).truncate().child(x.title))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(x.state?.name ?? ""))
-      .when(Boolean(this.links?.[x.identifier]), (el) => el.child(this.agentBadge(t, this.links[x.identifier], `rb-${kind}-${x.id}-${n}`)));
-    const relGroup = (title, list, kind, color) => list?.length
-      ? v_flex().gap(1).child(div().text_size(11).font_semibold().text_color(color ?? t.dim).child(`${title} ${list.length}`)).children(list.map((x, n) => relRow(x, n, kind)))
-      : null;
-    const groups = [
-      issue.parent && relGroup(tr.rel.parent, [issue.parent], "parent"),
-      rel && relGroup(rel.moreChildren ? tr.rel.childrenSome : tr.rel.children, rel.children, "child"),
-      rel && relGroup(tr.rel.blockedBy, rel.blockedBy, "blockedby", t.blocked),
-      rel && relGroup(tr.rel.blocking, rel.blocking, "blocking"),
-      rel && relGroup(tr.rel.related, rel.related, "related"),
-    ].filter(Boolean);
 
     const titleRow = () => h_flex().gap(10).items_center()
       .child(this.button(t, "d-back", tr.back, (cx) => this.back(cx)))
@@ -3045,7 +3025,6 @@ export default class Linear extends View {
       const bar = this.reactionsBar(t, d.issue.reactionData, "issue");
       if (bar) items.push({ key: "ireact", el: () => bar });
     }
-    if (groups.length) items.push({ key: "rels", el: () => v_flex().gap(10).p(10).rounded(8).bg(t.surface).border_1().border_color(t.border).children(groups) });
     if (entries.length) {
       items.push({ key: "hist", el: () => v_flex().gap(6).child(divider(`${tr.activity} ${entries.length}`))
         .children(entries.map((x) => h_flex().gap(8).items_start().text_size(12)
@@ -3092,6 +3071,36 @@ export default class Linear extends View {
         .child(page)
         .when(!narrow, (el) => el.child(this.sidebarView(t, issue, id, false))))
       .child(this.canWrite ? this.composerBar(t, issue, id) : this.commentBar(t, issue));
+  }
+
+  relationsView(t, issue, id) {
+    const tr = T();
+    const rel = this.details[id]?.relations;
+    const known = (x) => (x.state || !this.cache[x.identifier] ? x : { ...x, title: x.title || this.cache[x.identifier].title, state: this.cache[x.identifier].state });
+    const row = (x, n, kind) => h_flex().id(`rel-${kind}-${x.id}-${n}`).h(26).px(6).gap(6).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+      .on_click((_e, cx) => this.openDetail(x.identifier, cx, false))
+      .when(CLOSED.has(x.state?.type), (el) => el.opacity(0.5))
+      .child(svg(stateIcon(x.state)).size(12).flex_none().text_color(x.state?.color ?? t.dim))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(x.identifier))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).child(x.title))
+      .when(Boolean(this.links?.[x.identifier]), (el) => el.child(this.agentBadge(t, this.links[x.identifier], `rb-${kind}-${x.id}-${n}`)));
+    const group = (title, list, kind, color) => list?.length
+      ? v_flex().gap(1).child(div().px(6).text_size(11).text_color(color ?? t.muted).child(`${title} ${list.length}`)).children(list.map((x, n) => row(known(x), n, kind)))
+      : null;
+    const groups = [
+      issue.parent && group(tr.rel.parent, [issue.parent], "parent"),
+      rel && group(rel.moreChildren ? tr.rel.childrenSome : tr.rel.children, rel.children, "child"),
+      rel && group(tr.rel.blockedBy, rel.blockedBy, "blockedby", t.blocked),
+      rel && group(tr.rel.blocking, rel.blocking, "blocking"),
+      rel && group(tr.rel.related, rel.related, "related"),
+      rel && group(tr.rel.duplicateOf, rel.duplicateOf, "duplicate"),
+    ].filter(Boolean);
+    const empty = div().px(6).text_size(12).text_color(t.dim).child(rel ? tr.noRelations : tr.loading);
+    return v_flex().gap(8)
+      .child(div().text_size(11).font_semibold().text_color(t.dim).child(tr.relationsTitle))
+      .when(groups.length > 0, (el) => el.children(groups))
+      .when(!groups.length, (el) => el.child(empty));
   }
 
   sidebarView(t, issue, id, inline) {
@@ -3161,6 +3170,7 @@ export default class Linear extends View {
     const body = v_flex().gap(16).w_full()
       .child(actions)
       .child(v_flex().gap(4).child(title(tr.properties)).children(facts))
+      .child(this.relationsView(t, issue, id))
       .child(v_flex().gap(6).child(editTitle("labels", tr.labelsTitle, "labels"))
         .child(div().px(6).child(labels.length
           ? h_flex().gap(6).flex_wrap().items_center().children(labels.map((l) => this.chip(t, l.color, l.name)))

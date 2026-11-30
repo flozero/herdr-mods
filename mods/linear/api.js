@@ -169,7 +169,8 @@ export function detailOf(m, comments, children) {
     moreChildren: Boolean(children?.hasNextPage),
     blocking: (rel?.blocks ?? []).map(related).filter(Boolean),
     blockedBy: (rel?.blockedBy ?? []).map(related).filter(Boolean),
-    related: [...(rel?.relatedTo ?? []), ...(rel?.duplicateOf ? [rel.duplicateOf] : [])].map(related).filter(Boolean),
+    related: (rel?.relatedTo ?? []).map(related).filter(Boolean),
+    duplicateOf: [rel?.duplicateOf].map(related).filter(Boolean),
   };
   const list = (comments?.comments ?? []).map(commentOf).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   return { issue, comments: list, history: historyOf(m.stateHistory), moreComments: Boolean(comments?.hasNextPage), relations, at: Date.now() };

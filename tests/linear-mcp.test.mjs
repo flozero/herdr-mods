@@ -86,6 +86,7 @@ test("an issue's detail: comments in order, relations, children, creator, state 
   assert.equal(d.comments[0].user.name, "Ada Example");
   assert.deepEqual(d.relations.blockedBy, [{ id: "OPS-3", identifier: "OPS-3", title: "Unblock the widget", state: null }]);
   assert.deepEqual(d.relations.related.map((x) => x.identifier), ["ENG-7"]);
+  assert.deepEqual(d.relations.duplicateOf.map((x) => x.identifier), ["ENG-9"]);
   assert.equal(d.relations.children.length, 2);
   assert.equal(d.relations.moreChildren, true);
   assert.equal(d.issue.creator.name, "Ada Example");

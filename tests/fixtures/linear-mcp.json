@@ -58,7 +58,7 @@
     ],
     "createdBy": "Ada Example", "createdById": "u-1", "assignee": "Ada Example", "assigneeId": "u-1", "project": "Widgets", "projectId": "p-1",
     "parentId": "ENG-40", "team": "Engine", "teamId": "t-1",
-    "relations": { "blocks": [], "blockedBy": [{ "id": "OPS-3", "title": "Unblock the widget" }], "relatedTo": [{ "id": "ENG-7", "title": "Widget docs" }], "duplicateOf": null }
+    "relations": { "blocks": [], "blockedBy": [{ "id": "OPS-3", "title": "Unblock the widget" }], "relatedTo": [{ "id": "ENG-7", "title": "Widget docs" }], "duplicateOf": { "id": "ENG-9", "title": "Widget, again" } }
   },
   "list_comments": {
     "comments": [
