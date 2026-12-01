@@ -215,6 +215,8 @@ const SERVERS = {
 // What `npm install` fetches: the servers' packages, and the Vue plugin that vtsls loads (typescriptSettings), which has no server of its own.
 const NPM_SERVERS = [...new Set([...Object.values(SERVERS).map((spec) => spec.package), "@vue/typescript-plugin"])].filter(Boolean);
 
+const TSSERVER_MEMORY_MB = 8192;
+
 const typescriptSettings = () => ({
   vtsls: {
     tsserver: {
@@ -227,7 +229,7 @@ const typescriptSettings = () => ({
       }],
     },
   },
-  typescript: {},
+  typescript: { tsserver: { maxTsServerMemory: TSSERVER_MEMORY_MB } },
   javascript: {},
 });
 
