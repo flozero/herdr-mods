@@ -17,15 +17,35 @@ const separatorAt = (bytes) => {
 
 const utf8 = (bytes) => Buffer.from(bytes).toString("utf8");
 
+const keyOf = (text) => {
+  let hash = 2166136261;
+  for (const char of text) hash = Math.imul(hash ^ char.codePointAt(0), 16777619) >>> 0;
+  return hash.toString(36);
+};
+
+const STALE_LOCK_MS = 30000;
+
 export async function launch({ bridge, cacheDir, root, command, sleep }) {
-  const portFile = `${cacheDir}/lsp-${Date.now()}-${Math.random().toString(36).slice(2)}.port`;
-  const script = 'port="$1"; bridge="$2"; root="$3"; shift 3; mkdir -p "$(dirname "$port")"; nohup node "$bridge" "$port" "$root" "$@" </dev/null >/dev/null 2>&1 &';
-  await exec("sh", ["-c", script, "sh", portFile, bridge, root, ...command]);
+  const base = `${cacheDir}/lsp-${keyOf(JSON.stringify([root, ...command]))}`;
+  const portFile = `${base}.port`;
+  const lockFile = `${base}.lock`;
+  await exec("mkdir", ["-p", cacheDir]);
+  let started = false;
   for (let waited = 0; waited < 120000; waited += 100) {
     const port = Number((await readTextFile(portFile).catch(() => null)) ?? "");
     if (port > 0) {
+      const socket = await connect("127.0.0.1", port).catch(() => null);
+      if (socket) return new LspClient(socket);
       await exec("rm", ["-f", portFile]);
-      return new LspClient(await connect("127.0.0.1", port));
+    }
+    if (!started) {
+      if ((await exec("mkdir", [lockFile])).code === 0) {
+        const script = 'bridge="$1"; shift; nohup node "$bridge" "$@" </dev/null >/dev/null 2>&1 &';
+        await exec("sh", ["-c", script, "sh", bridge, portFile, lockFile, root, ...command]);
+        started = true;
+      } else if (waited >= STALE_LOCK_MS) {
+        await exec("rm", ["-rf", lockFile]);
+      }
     }
     await sleep(100);
   }
