@@ -8,7 +8,9 @@
 
 Herdr's own editor in a tab, on the focused pane's repository: a file tree (drag its edge to resize it), a file finder, language servers (completion, hover, go to definition, diagnostics), and the branch's changes against its base. A changed file opens as its diff: the whole file with its line numbers and its deleted lines (`−`, on red) between the others, added lines on green. Edit it as any file; deleted lines can't be edited. gitlab-review's Herdr editor (`e`) opens it on a merge request's worktree, in the changes view.
 
-In the changes, **Uncommitted** shows only what isn't committed yet (against `HEAD`), **All** the whole branch against its base. The field above the files filters them by a regex on their path (`\.py$`); `!` in front hides the ones it matches instead (`!definitions|fixtures`).
+Right click in the file tree: **New file**, **New folder**, **Rename / move** (type the new path, `⏎`), **Delete** (click it twice). A file with unsaved edits stops a move or a delete.
+
+In the changes, **Uncommitted** shows only what isn't committed yet (against `HEAD`), **All** the whole branch against its base. A deleted file opens read only, in red, as it was before, with **↶ restore** (`git checkout <base> -- <file>`). The field above the files filters them by a regex on their path (`\.py$`); `!` in front hides the ones it matches instead (`!definitions|fixtures`).
 
 **Graph** shows the history (`git log --graph`, the branch and its base); click a commit to see its diff, click one of its files to open it, `Esc` goes back to the editor.
 
@@ -61,7 +63,7 @@ From `keys/code.json` and `keys/code.linux.json`. An install that had `cmd-e` on
 | `ctrl-alt-m` | show or hide the MR comments in the code (`ctrl-k` on one replies) |
 | `ctrl-alt-r`, `ctrl-alt-f` | resolve or reopen, hide or show the MR thread under the cursor (resolved ones start hidden) |
 | `ctrl-alt-right`, `ctrl-alt-left` | next, previous tab |
-| `ctrl-/` | show the shortcuts |
+| `ctrl-shift-h` | show the shortcuts |
 
 `keys` in the config changes them.
 
@@ -87,7 +89,7 @@ The line keys work in the editor only: with the keyboard in another field (the f
 - Docker: `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` and `Containerfile` get completion, hover and diagnostics from `docker-langserver`; Compose files (`compose.y[a]ml`, `docker-compose*.y[a]ml`, `compose.override.yml`, …) from `docker-compose-langserver`, which needs Node 22 or later. The Compose server completes with snippets; the editor has none, so a snippet is inserted as text (its placeholders stay, to be typed over) and indented to the line it lands on. They are installed with the other npm servers the first time such a file opens; a `servers` entry (`dockerfile`, `compose`) runs your own instead.
 - SQL: `.sql` files go to [postgres-language-server](https://github.com/supabase-community/postgres-language-server) (Supabase's community project, built on PostgreSQL's own parser), so it is PostgreSQL only. With nothing configured you get syntax errors. For completion of tables, columns and functions (aliases included), hover and errors on names that don't exist, it needs a database: put a `postgres-language-server.jsonc` at the root of the repository (`npx @postgres-language-server/cli init` writes one) and set its `db` (`host`, `port`, `username`, `password`, `database`). Without that file it connects to nothing. The server's migration lints (lock timeouts, several `ALTER TABLE`) are off unless that file turns them on (`"linter": { "enabled": true }`): they warn on every statement of a generated migration. The mod gives it `postgres/postgres-language-server.jsonc` when the repository has none; a file of yours replaces it.
 - Shell: `.sh`, `.bash`, `.zsh` and any script with a shebang go to `bash-language-server` (completion, hover, definition). Its errors and warnings (`$var` without quotes, a variable never set, …) come from [ShellCheck](https://www.shellcheck.net): the one on your `PATH`, else release 0.11.0, downloaded on first use into `~/.cache/herdr-code/servers/bin` and checked against a pinned checksum. Without ShellCheck you get completion and no errors; a `servers.bash` entry runs your own server instead.
-- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
+- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON, and a `.patch`, `.diff` or `.rej` gets its added, deleted and `@@` lines on green, red and blue. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
 
 ## Security
 

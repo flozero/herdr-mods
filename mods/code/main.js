@@ -6,6 +6,7 @@ import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
 import { deleteLines, cutLines, moveLines, duplicateLines } from "./lines.js";
+import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
 import { lineDiff } from "./review/diff.js";
 import { findReview, publishReview, reviewThreads, replyThread, resolveThread } from "./review/forge.js";
@@ -99,7 +100,7 @@ const ACTIONS = [
   { id: "previousChange", key: "ctrl-alt-up", label: "Previous change", run: (view) => view.stepChange(-1) },
   { id: "nextTab", key: "ctrl-alt-right", label: "Next tab", run: (view) => view.cycleTab(1) },
   { id: "previousTab", key: "ctrl-alt-left", label: "Previous tab", run: (view) => view.cycleTab(-1) },
-  { id: "shortcuts", key: "ctrl-/", label: "Show the shortcuts", run: (view) => view.toggleShortcuts() },
+  { id: "shortcuts", key: "ctrl-shift-h", label: "Show the shortcuts", run: (view) => view.toggleShortcuts() },
 ];
 
 const FIXED_SHORTCUTS = [["cmd-click", "Go to definition"], ["ctrl-click, right click", "Show where it is used"], ["ctrl-cmd-click", "Show where it is used"], ["middle-click", "Close a tab (click it)"], ["down", "File finder: next file (⏎ opens it)"], ["up", "File finder: previous file"], ["escape", "Back to the editor, or cancel"]];
@@ -296,6 +297,8 @@ const FIND_LIMIT = 2000;
 const GREP_LIMIT = 5000;
 const GREP_LINE_CHARS = 2000;
 const LIST_ROW = 24;
+const MENU_W = 180;
+const MENU_H = 140;
 const FILE_HEADER_ROW = 26;
 const PEEK_ROW = 18;
 const groupByFile = (entries, prefix) => {
@@ -520,9 +523,9 @@ const iconElement = ([path, color], fallback) => svg(path).size(14).flex_none().
 
 const byName = (a, b) => a.name.localeCompare(b.name);
 
-const buildTree = (paths) => {
+const buildTree = (paths, folders = []) => {
   const root = { name: "", path: "", folders: new Map(), files: [] };
-  for (const path of paths) {
+  for (const path of [...paths, ...folders.map((folder) => `${folder}/`)]) {
     const parts = path.split("/");
     let node = root;
     for (const name of parts.slice(0, -1)) {
@@ -531,7 +534,7 @@ const buildTree = (paths) => {
       }
       node = node.folders.get(name);
     }
-    node.files.push({ name: parts[parts.length - 1], path });
+    if (parts[parts.length - 1]) node.files.push({ name: parts[parts.length - 1], path });
   }
   const settle = (node) => {
     node.folders = [...node.folders.values()].sort(byName);
@@ -583,6 +586,13 @@ export default class Code extends View {
     this.search = { query: "", candidates: [], results: [] };
     this.tree = buildTree([]);
     this.expanded = new Set();
+    // Folders made in the tree that have no file yet: git doesn't list them.
+    this.emptyFolders = new Set();
+    this.menu = null;
+    this.menuRow = null;
+    this.fileOp = null;
+    this.fileOpInput = InputState.new({ placeholder: "Path" });
+    this.fileOpInput.on("submit", () => this.submitFileOp());
     this.documents = new Map();
     this.tabs = [];
     this.sidebarShown = true;
@@ -950,6 +960,10 @@ export default class Code extends View {
     for (const document of this.documents.values()) {
       if (paths && !paths.has(document.path)) continue;
       const text = await readTextFile(document.path).catch(() => null);
+      if (document.gone) {
+        if (text !== null) await this.reopenGone(document);
+        continue;
+      }
       if (text === null || text === document.saved) continue;
       if (document.dirty) {
         this.message = `${this.relative(document.path)} changed on disk; your unsaved edits are kept`;
@@ -1093,6 +1107,7 @@ export default class Code extends View {
   }
 
   async ensureBase(document) {
+    if (document.gone) return;
     const file = this.changedFile(document.path);
     const fork = this.shownChanges()?.fork;
     if (!file || !fork) return;
@@ -1123,7 +1138,7 @@ export default class Code extends View {
   }
 
   buildDiff(document) {
-    const file = this.changedFile(document.path);
+    const file = document.gone ? null : this.changedFile(document.path);
     if (!file) {
       document.diff = null;
       this.dropSplit(document);
@@ -1761,7 +1776,7 @@ export default class Code extends View {
   setFiles(files) {
     this.files = files;
     this.lowered = this.files.map((path) => path.toLowerCase());
-    this.tree = buildTree(this.files);
+    this.tree = buildTree(this.files, [...this.emptyFolders]);
     this.search = { query: "", candidates: [], results: [] };
     this.refreshSearch();
   }
@@ -1808,6 +1823,263 @@ export default class Code extends View {
     this.finderAt = (this.finderAt + step + count) % count;
     this.treeScroll.scroll_to_item(this.finderAt);
     this.redraw();
+  }
+
+  // A file the changes show as deleted: its last version, read only, all in red, with a button to bring it back.
+  async openGone(file) {
+    const absolute = this.absolute(file.old_path);
+    const open = this.documents.get(absolute);
+    if (open) return this.open(absolute, null);
+    if (await readTextFile(absolute).then((text) => text !== null).catch(() => false)) return this.open(absolute, null);
+    const changes = this.shownChanges();
+    const source = changes?.fork ?? "HEAD";
+    const shown = await exec("git", ["-C", this.root, "show", `${source}:${file.old_path}`]);
+    if (shown.code !== 0) {
+      this.message = `Cannot read ${file.old_path} at ${String(source).slice(0, 7)}`;
+      this.redraw();
+      return;
+    }
+    const text = shown.stdout;
+    const state = EditorState.new({ language: syntaxOf(basename(absolute), extensionOf(absolute), null), value: text, font_family: MONO, readonly: true });
+    const label = this.scope === "uncommitted" ? "HEAD" : changes?.base ?? String(source).slice(0, 7);
+    const document = { path: absolute, uri: fileUri(absolute), state, saved: text, dirty: false, version: 1, diagnostics: [], diagnosticsBy: new Map(),
+      language: null, preview: false, previewLine: null, servers: Promise.resolve([]), gone: { source, label, path: file.old_path } };
+    this.resetHistory(document);
+    const count = text.split("\n").length;
+    state.set_highlights("gone", [{ range: { start: { line: 0, character: 0 }, end: { line: count, character: 0 } }, color: DIFF_DELETED }]);
+    this.documents.set(absolute, document);
+    await this.open(absolute, null);
+  }
+
+  // `git checkout <source> -- path`: the file is back in the working tree (and the index), as it was there.
+  async restoreGone(document) {
+    const { source, path } = document.gone;
+    const done = await exec("git", ["-C", this.root, "checkout", source, "--", path]);
+    if (done.code !== 0) {
+      this.message = `Not restored: ${done.stderr.trim().split("\n")[0]}`;
+      this.redraw();
+      return;
+    }
+    this.message = `Restored ${path}`;
+    await this.reopenGone(document);
+    this.refreshFiles().catch(() => {});
+    this.loadChanges();
+  }
+
+  // A deleted file that is back on disk: its read-only tab becomes the real file, at the same place.
+  async reopenGone(document) {
+    if (this.documents.get(document.path) !== document) return;
+    const index = this.tabs.indexOf(document.path);
+    const wasCurrent = this.current === document;
+    this.forgetDocument(document);
+    const text = await readTextFile(document.path).catch(() => null);
+    if (text === null) return this.redraw();
+    const fresh = this.documents.get(document.path) ?? this.createDocument(document.path, text);
+    this.documents.set(document.path, fresh);
+    if (!this.tabs.includes(document.path)) this.tabs.splice(index < 0 ? this.tabs.length : index, 0, document.path);
+    if (wasCurrent) await this.open(document.path, null);
+    else this.redraw();
+  }
+
+  // Closes a tab whatever its state (its file was deleted or moved).
+  forgetDocument(document) {
+    const path = document.path;
+    const index = this.tabs.indexOf(path);
+    if (index >= 0) this.tabs.splice(index, 1);
+    this.back = this.back.filter((entry) => entry.path !== path);
+    this.forward = this.forward.filter((entry) => entry.path !== path);
+    this.documents.delete(path);
+    if (!document.gone) this.notifyServers(document, "textDocument/didClose", { textDocument: { uri: document.uri } });
+    if (this.typing?.document === document) this.typing = null;
+    this.dropSplit(document);
+    if (this.current === document) {
+      const next = this.tabs[Math.min(Math.max(index, 0), this.tabs.length - 1)];
+      this.current = next ? this.documents.get(next) : null;
+      if (this.current) this.reveal(this.current);
+    }
+    document.state.release();
+  }
+
+  paintPatch(document) {
+    const highlights = patchHighlights(document.state.value());
+    const key = highlights.map((h) => `${h.range.start.line}${h.color}`).join(",");
+    if (document.patchKey === key) return;
+    document.patchKey = key;
+    document.state.set_highlights("patch", highlights);
+  }
+
+  // Right click in the tree: the row under the pointer (`menuRow`, set just before by the list) or the root.
+  openMenu(e) {
+    const row = this.menuRow;
+    this.menuRow = null;
+    const at = e.local_position ?? { x: 20, y: 20 };
+    const height = e.bounds?.height ?? 600;
+    const width = e.bounds?.width ?? this.sideWidth;
+    this.menu = { row, x: Math.max(4, Math.min(at.x, width - MENU_W - 4)), y: at.y + MENU_H > height ? Math.max(4, at.y - MENU_H) : at.y, confirm: false };
+    this.redraw();
+  }
+
+  closeMenu() {
+    this.menu = null;
+    this.redraw();
+  }
+
+  treeMenu(t) {
+    const { row, confirm } = this.menu;
+    const item = (id, label, run, danger = false) => div().id(`tree-menu-${id}`).h(26).px(10).flex().items_center().rounded(5).text_size(12).cursor_pointer()
+      .when(danger, (el) => el.text_color(CHANGE_COLORS.deleted))
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); run(); })
+      .child(label);
+    const where = row ? `${row.path}${row.kind === "folder" ? "/" : ""}` : "/";
+    return div().id("tree-menu-backdrop").absolute().inset_0()
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.closeMenu(); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.closeMenu(); })
+      .child(v_flex().id("tree-menu").absolute().left(this.menu.x).top(this.menu.y).w(MENU_W).p(4).gap(1).rounded(8)
+        .border_1().border_color(t.border).bg(t.popover).shadow_md()
+        .on_mouse_down("left", stop).on_mouse_down("right", stop)
+        .child(div().px(10).pt(2).pb(4).truncate().font_family(MONO).text_size(10.5).text_color(t.dim).child(where))
+        .child(item("new-file", "New file", () => this.startFileOp("file", row)))
+        .child(item("new-folder", "New folder", () => this.startFileOp("folder", row)))
+        .when(Boolean(row), (el) => el
+          .child(item("rename", "Rename / move", () => this.startFileOp("move", row)))
+          .child(item("delete", confirm ? "Click again to delete" : "Delete", () => this.deletePath(row), true))));
+  }
+
+  startFileOp(kind, row) {
+    const folder = folderFor(row);
+    this.menu = null;
+    this.fileOp = { kind, row, error: "" };
+    const prefix = folder ? `${folder}/` : "";
+    this.fileOpInput.set_value(kind === "move" ? row.path : prefix);
+    this.fileOpInput.focus();
+    this.redraw();
+  }
+
+  cancelFileOp() {
+    this.fileOp = null;
+    this.focusActive(this.current);
+    this.redraw();
+  }
+
+  fileOpBar(t) {
+    const { kind, row, error } = this.fileOp;
+    const label = kind === "file" ? "New file" : kind === "folder" ? "New folder" : `Move ${row.name} to`;
+    return v_flex().flex_none().px(10).py(6).gap(4).border_b(1).border_color(t.border)
+      .child(h_flex().gap(6).items_center().text_size(11).text_color(t.dim)
+        .child(div().flex_1().child(label))
+        .child(div().child("⏎ ok · Esc cancel")))
+      .child(Input.new(this.fileOpInput).h(26).text_size(12))
+      .when(Boolean(error), (el) => el.child(div().text_size(11).text_color(CHANGE_COLORS.deleted).child(error)));
+  }
+
+  fileOpError(error) {
+    this.fileOp = { ...this.fileOp, error };
+    this.redraw();
+  }
+
+  async exists(path) {
+    return (await exec("test", ["-e", this.absolute(path)])).code === 0;
+  }
+
+  async submitFileOp() {
+    const op = this.fileOp;
+    if (!op) return;
+    const target = cleanPath(this.fileOpInput.value());
+    if (!target) return this.fileOpError("A path inside the repository");
+    if (op.kind === "move" && target === op.row.path) return this.cancelFileOp();
+    if (await this.exists(target)) return this.fileOpError(`${target} already exists`);
+    const parent = target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : "";
+    const mkdir = (path) => exec("mkdir", ["-p", this.absolute(path)]);
+    try {
+      if (op.kind === "folder") {
+        const made = await mkdir(target);
+        if (made.code !== 0) throw new Error(made.stderr.trim());
+        this.emptyFolders.add(target);
+        for (const folder of [...ancestorsOf(target), target]) this.expanded.add(folder);
+      } else if (op.kind === "file") {
+        if (parent) await mkdir(parent);
+        await writeTextFile(this.absolute(target), "", null);
+      } else {
+        await this.movePath(op.row, target, parent);
+      }
+    } catch (error) {
+      return this.fileOpError(String(error?.message ?? error).split("\n")[0]);
+    }
+    this.fileOp = null;
+    for (const folder of ancestorsOf(target)) this.emptyFolders.delete(folder);
+    await this.refreshTree();
+    if (op.kind === "file") await this.open(target, null);
+    else this.message = op.kind === "folder" ? `Made ${target}/` : `Moved ${op.row.path} to ${target}`;
+    this.redraw();
+  }
+
+  // `mv`, then the open tabs follow: a file with unsaved edits stops the move, so nothing is lost.
+  async movePath(row, target, parent) {
+    const from = row.path;
+    if (row.kind === "folder" && isInside(target, from)) throw new Error("A folder can't move inside itself");
+    const touched = [...this.documents.values()].filter((document) => !document.gone && movedPath(this.relative(document.path), from, target) !== null);
+    const dirty = touched.find((document) => document.dirty);
+    if (dirty) throw new Error(`Save or close ${this.relative(dirty.path)} first`);
+    if (parent) await exec("mkdir", ["-p", this.absolute(parent)]);
+    const moved = await exec("mv", ["-n", this.absolute(from), this.absolute(target)]);
+    if (moved.code !== 0) throw new Error(moved.stderr.trim() || "mv failed");
+    for (const folder of [...this.emptyFolders]) {
+      const next = movedPath(folder, from, target);
+      if (next !== null) { this.emptyFolders.delete(folder); this.emptyFolders.add(next); }
+    }
+    for (const folder of [...this.expanded]) {
+      const next = movedPath(folder, from, target);
+      if (next !== null) this.expanded.add(next);
+    }
+    const current = this.current;
+    for (const document of touched) {
+      const next = this.absolute(movedPath(this.relative(document.path), from, target));
+      const index = this.tabs.indexOf(document.path);
+      const wasCurrent = current === document;
+      this.forgetDocument(document);
+      const text = await readTextFile(next).catch(() => null);
+      if (text === null) continue;
+      const fresh = this.createDocument(next, text);
+      this.documents.set(next, fresh);
+      this.tabs.splice(index < 0 ? this.tabs.length : Math.min(index, this.tabs.length), 0, next);
+      if (wasCurrent) await this.open(next, null);
+    }
+  }
+
+  // Delete asks twice: the menu's first click arms it. `rm -rf`, so a tracked file shows as deleted in the changes.
+  async deletePath(row) {
+    if (!this.menu.confirm) {
+      this.menu = { ...this.menu, confirm: true };
+      this.redraw();
+      return;
+    }
+    this.menu = null;
+    const touched = [...this.documents.values()].filter((document) => !document.gone && isInside(this.relative(document.path), row.path));
+    const dirty = touched.find((document) => document.dirty);
+    if (dirty) {
+      this.message = `Save or close ${this.relative(dirty.path)} first`;
+      this.redraw();
+      return;
+    }
+    const removed = await exec("rm", ["-rf", "--", this.absolute(row.path)]);
+    if (removed.code !== 0) {
+      this.message = `Not deleted: ${removed.stderr.trim().split("\n")[0]}`;
+      this.redraw();
+      return;
+    }
+    for (const document of touched) this.forgetDocument(document);
+    for (const folder of [...this.emptyFolders]) if (isInside(folder, row.path)) this.emptyFolders.delete(folder);
+    this.message = `Deleted ${row.path}${row.kind === "folder" ? "/" : ""}`;
+    await this.refreshTree();
+    if (this.current) this.focusActive(this.current);
+    this.redraw();
+  }
+
+  async refreshTree() {
+    const files = await this.listFiles();
+    if (files) this.setFiles(files);
+    this.loadChanges();
   }
 
   treeRows(node = this.tree, depth = 0, rows = []) {
@@ -2379,6 +2651,7 @@ export default class Code extends View {
     this.trackTyping(document, state);
     state.on("change", () => {
       this.recordHistory(document);
+      if (document.patch) this.paintPatch(document);
       if (document.diff && !document.syncing) this.liveDiff(document);
       document.version += 1;
       const wasDirty = document.dirty;
@@ -2388,6 +2661,8 @@ export default class Code extends View {
       if (document.dirty !== wasDirty || document.preview) this.redraw();
     });
     document.servers = language ? this.attach(document) : Promise.resolve([]);
+    document.patch = isPatch(path);
+    if (document.patch) this.paintPatch(document);
     this.paintChanges(document);
     this.paintComments(document);
     return document;
@@ -2773,6 +3048,8 @@ export default class Code extends View {
       if (action.run(this, cx) === false) return;
     } else if ((key === "down" || key === "up") && this.finderFocus && this.search.results.length) this.moveFinder(key === "down" ? 1 : -1);
     else if (key === "shift-enter" && this.findOpen) this.findStep(-1);
+    else if (key === "escape" && this.menu) this.closeMenu();
+    else if (key === "escape" && this.fileOp) this.cancelFileOp();
     else if (key === "escape" && this.references) this.closeReferences();
     else if (key === "escape" && this.commit) this.closeCommit();
     else if (key === "escape" && this.findOpen) this.closeFind();
@@ -2838,6 +3115,7 @@ export default class Code extends View {
     return side
       .child(h_flex().h(40).flex_none().px(10).items_center().border_b(1).border_color(t.border)
         .child(Input.new(this.finder).flex_1().h(28).text_size(12.5)))
+      .when(Boolean(this.fileOp), (el) => el.child(this.fileOpBar(t)))
       .child(this.search.query && !this.search.results.length ? this.note(t, "No file matches") : this.search.query ? this.searchRows(t) : this.treeView(t, currentPath))
       .child(this.reviewPanel(t));
   }
@@ -3012,19 +3290,21 @@ export default class Code extends View {
       .child(this.rowList("code-changes", rows, (row) => this.row(t, row.key, 0, row.file.new_path === currentPath)
         .child(iconElement(fileIcon(row.file.new_path), t.dim))
         .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-          .child(div().min_w(0).truncate().child(basename(row.file.new_path)))
+          .child(div().min_w(0).truncate().when(row.file.deleted_file, (el) => el.text_color(CHANGE_COLORS.deleted)).child(basename(row.file.new_path)))
           .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(row.file.new_path.slice(0, -basename(row.file.new_path).length - 1))))
         .child(div().flex_none().text_size(10.5).text_color("#16a34a").child(row.added ? `+${row.added}` : ""))
-        .child(div().flex_none().text_size(10.5).text_color("#dc2626").child(row.removed ? `−${row.removed}` : "")), (row) => this.open(row.file.new_path, null)));
+        .child(div().flex_none().text_size(10.5).text_color("#dc2626").child(row.removed ? `−${row.removed}` : "")),
+      (row) => (row.file.deleted_file ? this.openGone(row.file) : this.open(row.file.new_path, null))));
   }
 
   // Every list that can grow with the project goes through here: only the rows on screen are built.
   // Rows carry no handlers (a virtual list refuses them); a click reaches `pick` with the row's item.
-  rowList(id, items, draw, pick, scroll = null) {
+  rowList(id, items, draw, pick, scroll = null, secondary = null) {
     const byKey = new Map(items.map((item) => [item.key, item]));
     const sizes = items.some((item) => item.height) ? items.map((item) => item.height ?? LIST_ROW) : LIST_ROW;
     let list = v_virtual_list(id, items.length, sizes, (n) => items[n].key, (range) => items.slice(range.start, range.end).map(draw)).size_full()
       .on_item_click((key) => { const item = byKey.get(key); if (item) pick(item); });
+    if (secondary && typeof list.on_item_secondary_click === "function") list = list.on_item_secondary_click((key) => { const item = byKey.get(key); if (item) secondary(item); });
     if (scroll) list = list.track_scroll(scroll);
     return v_flex().flex_1().min_h(0).relative().child(list).child(Scrollbar.vertical(id).absolute().inset_0());
   }
@@ -3084,7 +3364,10 @@ export default class Code extends View {
         : iconElement(fileIcon(row.path), t.dim))
       .child(div().min_w(0).truncate()
         .when(this.changedPaths.has(row.path), (el) => el.text_color(this.changedPaths.get(row.path) === "added" ? "#16a34a" : "#d97706"))
-        .child(row.name)), (row) => (row.kind === "folder" ? this.toggle(row.path) : this.open(row.path, null)), this.treeScroll);
+        .child(row.name)), (row) => (row.kind === "folder" ? this.toggle(row.path) : this.open(row.path, null)), this.treeScroll,
+      (row) => { this.menuRow = row; })
+      .on_mouse_down("right", (e) => this.openMenu(e))
+      .when(Boolean(this.menu), (el) => el.child(this.treeMenu(t)));
   }
 
   editorPane(t) {
@@ -3102,6 +3385,11 @@ export default class Code extends View {
           .when(this.copiedPath === document.path, (el) => el.text_color(CHANGE_COLORS.added))
           .on_mouse_down("left", stop).on_click((_e, cx) => this.copyPath(document, cx))
           .child(this.copiedPath === document.path ? "✓ copied" : "⧉ copy"))
+        .when(Boolean(document.gone), (el) => el
+          .child(div().flex_none().text_color(CHANGE_COLORS.deleted).child("deleted · read only"))
+          .child(div().id("restore-file").flex_none().px(5).rounded(4).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
+            .on_mouse_down("left", stop).on_click(() => this.restoreGone(document))
+            .child(`↶ restore from ${document.gone.label}`)))
         .when(this.diffVisible(document), (el) => el.child(div().id("toggle-split").flex_none().px(5).rounded(4).cursor_pointer()
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .when(this.splitDiff, (st) => st.bg(t.selected).text_color(t.foreground))

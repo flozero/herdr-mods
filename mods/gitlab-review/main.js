@@ -2229,7 +2229,7 @@ export default class GitlabReview extends View {
     if (this.editorMenu && k === "escape") { this.toggleEditorMenu(cx); cx.stop_propagation(); return; }
     if (this.actionsMenu && k === "escape") { this.toggleActionsMenu(cx); cx.stop_propagation(); return; }
     if (this.composerMenu && k === "escape") { this.toggleComposerMenu(this.composerMenu, cx); cx.stop_propagation(); return; }
-    if (k === "ctrl-/" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
+    if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
     if (this.peopleFocused || (this.peoplePick && k === "escape")) {
       if (this.peopleKey(k, cx)) cx.stop_propagation();
       return;
@@ -2768,7 +2768,7 @@ export default class GitlabReview extends View {
       .child(div().flex_none().text_color(t.dim).child(this.local ? this.top ?? "" : this.user ? `@${this.user.username}` : ""))
       .child(div().id("shortcuts-hint").px(6).rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click((_e, cx) => this.toggleShortcuts(cx))
-        .child("Shortcuts ⌃/"));
+        .child("Shortcuts ⌃⇧H"));
   }
 
   toggleShortcuts(cx) {

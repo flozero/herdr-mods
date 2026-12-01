@@ -2029,7 +2029,7 @@ export default class Linear extends View {
     if (this.handle.is_focused()) this.typing = false;
     const id = this.shownId();
     const issue = id ? (this.details[id]?.issue ?? this.cache[id]) : null;
-    if (k === "ctrl-/" || (this.shortcuts && k === "escape")) { this.shortcuts = !this.shortcuts; cx.notify(); cx.stop_propagation(); return; }
+    if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.shortcuts = !this.shortcuts; cx.notify(); cx.stop_propagation(); return; }
     if (this.creating) { if (this.createKey(k, cx)) cx.stop_propagation(); return; }
     if (this.actionsOpen && this.mode === "detail" && k === "escape") { this.actionsOpen = false; cx.notify(); cx.stop_propagation(); return; }
     if (this.finding && this.mode === "list") {

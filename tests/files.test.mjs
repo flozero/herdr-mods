@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const { cleanPath, movedPath, folderFor, isPatch, patchHighlights, PATCH_COLORS } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/files.js"));
+
+test("a typed path is cleaned, and can't leave the repository", () => {
+  assert.equal(cleanPath(" ./src//a.js "), "src/a.js");
+  assert.equal(cleanPath("src/new/"), "src/new");
+  for (const bad of ["", "  ", "/etc/passwd", "~/x", "../x", "a/../../x", "./"]) assert.equal(cleanPath(bad), null, bad);
+});
+
+test("a move takes the files of a folder with it, and only them", () => {
+  assert.equal(movedPath("src/a.js", "src/a.js", "lib/a.js"), "lib/a.js");
+  assert.equal(movedPath("src/x/a.js", "src", "lib"), "lib/x/a.js");
+  assert.equal(movedPath("srcs/a.js", "src", "lib"), null);
+});
+
+test("a new file goes in the folder clicked, or the folder of the file clicked", () => {
+  assert.equal(folderFor({ kind: "folder", path: "src/x" }), "src/x");
+  assert.equal(folderFor({ kind: "file", path: "src/x/a.js" }), "src/x");
+  assert.equal(folderFor({ kind: "file", path: "a.js" }), "");
+  assert.equal(folderFor(null), "");
+});
+
+test("a patch colours its added, deleted, hunk and header lines", () => {
+  assert.ok(isPatch("fix.patch") && isPatch("a.DIFF") && !isPatch("patch.js"));
+  const text = ["diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1,2 +1,2 @@", " same", "-old", "+new"].join("\n");
+  const colors = patchHighlights(text).map((h) => [h.range.start.line, h.color]);
+  assert.deepEqual(colors, [[0, PATCH_COLORS.head], [1, PATCH_COLORS.head], [2, PATCH_COLORS.head], [3, PATCH_COLORS.hunk], [5, PATCH_COLORS.del], [6, PATCH_COLORS.add]]);
+});

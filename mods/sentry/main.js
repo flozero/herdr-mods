@@ -775,7 +775,7 @@ export default class Sentry extends View {
   onKey(e, cx) {
     const k = e.keystroke.replace(/(^|-)fn-/, "$1");
     if (k === "cmd-r" || k === "ctrl-r") { this.reload(cx); cx.stop_propagation(); return; }
-    if (k === "ctrl-/" || (this.shortcuts && k === "escape")) { this.shortcuts = !this.shortcuts; cx.notify(); cx.stop_propagation(); return; }
+    if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.shortcuts = !this.shortcuts; cx.notify(); cx.stop_propagation(); return; }
     if (this.handle.is_focused()) { this.typing = false; this.composing = false; }
     const issue = this.selected();
     if (this.composing) {
@@ -1241,9 +1241,9 @@ export default class Sentry extends View {
       ["s", "Status"], ["⇧R", "Resolve"], ["⇧I", "Ignore until it escalates"], ["a", "Assign to me"], ["⇧A", "Assign to…"],
       ["w", `New worktree with ${agent}`], ["k", `Ask ${agent}`],
     ];
-    if (this.mode === "detail") return [["Esc", "Back"], ...issue, ["p", "Priority"], ["m", "Add a note"], ["g", "Go to the agent's tab"], ["⌘R", "Refresh"], ["⌃/", "Shortcuts"]];
+    if (this.mode === "detail") return [["Esc", "Back"], ...issue, ["p", "Priority"], ["m", "Add a note"], ["g", "Go to the agent's tab"], ["⌘R", "Refresh"], ["⌃⇧H", "Shortcuts"]];
     return [["↑↓", "Move"], ["↵", "Open"], ["/", "Search, or paste an id or link"], ["1–4 · Tab", "Unresolved, For review, Escalating, Archived"],
-      ["p", "Whose issues"], ["t", "Period"], ["f", "Sort"], ...issue, ["⌘R", "Refresh"], ["Esc", "Close"], ["⌃/", "Shortcuts"]];
+      ["p", "Whose issues"], ["t", "Period"], ["f", "Sort"], ...issue, ["⌘R", "Refresh"], ["Esc", "Close"], ["⌃⇧H", "Shortcuts"]];
   }
 
   shortcutsView(t) {
@@ -1266,6 +1266,6 @@ export default class Sentry extends View {
         (cx) => { cx.write_to_clipboard(this.errorReport()); this.say("Copied the error log", cx, "success"); }).h(20).px(8).text_size(11)))
       .child(div().flex_none().text_color(t.dim).child(this.me?.name ?? ""))
       .child(div().id("shortcuts-hint").px(6).rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click((_e, cx) => { this.shortcuts = !this.shortcuts; cx.notify(); }).child(kbd("Shortcuts ⌃/")));
+        .on_mouse_down("left", stop).on_click((_e, cx) => { this.shortcuts = !this.shortcuts; cx.notify(); }).child(kbd("Shortcuts ⌃⇧H")));
   }
 }

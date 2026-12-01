@@ -30,7 +30,7 @@ Linear issues in a Herdr window: your issues, saved views and projects, comments
 | `cmd-shift-i` | `cmd-shift-i`, or `ctrl-alt-i` | open the window, on the home |
 | `cmd-r` | `cmd-r`, or `ctrl-r` | refresh, in the window |
 
-From `keys/linear.json` and `keys/linear.linux.json`. The other keys are in the shortcuts window: `ctrl-/`, or **Shortcuts** at the bottom right.
+From `keys/linear.json` and `keys/linear.linux.json`. The other keys are in the shortcuts window: `ctrl-shift-h`, or **Shortcuts** at the bottom right.
 
 ## Config
 
