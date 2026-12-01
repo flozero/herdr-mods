@@ -2,7 +2,7 @@
 
 The workflows and their steps (`workflow-*`, `sdlc-*`, `ui-*`; `workflow-build` is `workflow-linear-build` with no Linear issue), generic: nothing in them names a company, its repos or its tools. Skills tied to a workplace live in that workplace's own repo and are linked into `~/.claude/skills` from there; `./install-skills.sh` leaves a linked skill alone.
 
-`./install-skills.sh` copies each `skills/<name>/SKILL.md` still here to `~/.claude/skills/<name>/` (a copy you edited is kept, and a skill this repo no longer ships is removed unless you edited it), `hooks/*.sh` to `~/.claude/hooks/`, and `statusline/statusline.sh` to `~/.claude/statusline.sh`.
+`./install-skills.sh` copies each `skills/<name>/SKILL.md` still here to `~/.claude/skills/<name>/` (a copy you edited is kept, and a skill this repo no longer ships is removed unless you edited it), `hooks/*.sh` to `~/.claude/hooks/`, `statusline/statusline.sh` to `~/.claude/statusline.sh`, and links `florent/florent.md` (how Florent talks and writes) to `~/.claude/florent.md`, imported by `~/.claude/CLAUDE.md` so every session reads it.
 
 ## Compaction
 

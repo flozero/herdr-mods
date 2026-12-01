@@ -22,3 +22,12 @@ for h in "$here"/hooks/*.sh; do cp "$h" "$hooks/$(basename "$h")"; echo "  hook 
 # The status line (wired in ~/.claude/settings.json, see skills/README.md).
 cp "$here/statusline/statusline.sh" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.sh"
 echo "  statusline.sh -> ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.sh"
+# florent.md, how Florent talks and writes: a link, so a Learned line lands in this repo.
+claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+ln -sfn "$here/florent/florent.md" "$claude/florent.md"
+echo "  florent.md -> $claude/florent.md (link)"
+# Read by every session through ~/.claude/CLAUDE.md.
+grep -qxF '@~/.claude/florent.md' "$claude/CLAUDE.md" 2>/dev/null || {
+  echo '@~/.claude/florent.md' >> "$claude/CLAUDE.md"
+  echo "  CLAUDE.md imports florent.md"
+}
