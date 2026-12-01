@@ -2035,10 +2035,10 @@ export default class GitlabReview extends View {
     ].join("\n");
   }
 
-  // Before the first answer on a merge request, the agent asks if it is understood; if not, it teaches it (gitlab-teach).
+  // Before the first answer on a merge request, the agent asks if it is understood; if not, it teaches it (git-teach).
   firstQuestion(mr, question) {
     return [this.brief(mr), "",
-      `I have questions about this merge request. Before you answer, ask me whether I already understand it. If I say no or not really, follow ${home()}/.claude/skills/gitlab-teach/SKILL.md first, then come back to my question. Otherwise just answer it.`,
+      `I have questions about this merge request. Before you answer, ask me whether I already understand it. If I say no or not really, follow ${home()}/.claude/skills/git-teach/SKILL.md first, then come back to my question. Otherwise just answer it.`,
       "", question ? `My question: ${question}` : "Read it, then wait for my first question."].join("\n");
   }
 
