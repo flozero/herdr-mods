@@ -1,6 +1,6 @@
 diff -ruN a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-11-24 09:46:32
-+++ b/layouts/main.json	2026-11-24 09:46:32
+--- a/layouts/main.json	2026-12-01 13:46:34
++++ b/layouts/main.json	2026-12-01 13:46:34
 @@ -179,7 +179,7 @@
              "px": 28
            },
@@ -12,7 +12,7 @@ diff -ruN a/layouts/main.json b/layouts/main.json
        ]
 diff -ruN a/mods/workspace-status/context.js b/mods/workspace-status/context.js
 --- a/mods/workspace-status/context.js	1969-12-31 19:00:00
-+++ b/mods/workspace-status/context.js	2026-11-24 09:46:32
++++ b/mods/workspace-status/context.js	2026-12-01 13:46:34
 @@ -0,0 +1,111 @@
 +import { exec, appHome, shared, setShared } from "herdr";
 +
@@ -126,9 +126,9 @@ diff -ruN a/mods/workspace-status/context.js b/mods/workspace-status/context.js
 +  return (shared(KEY) ?? {})[root] ?? null;
 +}
 diff -ruN a/mods/workspace-status/main.js b/mods/workspace-status/main.js
---- a/mods/workspace-status/main.js	2026-11-24 09:46:32
-+++ b/mods/workspace-status/main.js	2026-11-24 09:46:32
-@@ -1,8 +1,135 @@
+--- a/mods/workspace-status/main.js	2026-12-01 13:46:34
++++ b/mods/workspace-status/main.js	2026-12-01 13:47:00
+@@ -1,7 +1,13 @@
  import { View, div, svg } from "gpui-kit";
  import { h_flex } from "gpui-base";
 -import { spaces, agents, theme, run, window, keys } from "herdr";
@@ -140,6 +140,12 @@ diff -ruN a/mods/workspace-status/main.js b/mods/workspace-status/main.js
 +const BUSY_EVERY = 15000;
 +const base = (path) => String(path ?? "").split("/").pop() || "?";
 +
+ function formatShortcut(keys, mac) {
+   const labels = mac
+     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+@@ -50,6 +56,127 @@
+ }
+ 
  export default class WorkspaceStatus extends View {
 +  init(_props, cx) {
 +    this.roots = new Map();
@@ -265,7 +271,7 @@ diff -ruN a/mods/workspace-status/main.js b/mods/workspace-status/main.js
    // The palette key as actually bound, not a hardcoded one; without a
    // binding the hint stays useful ("commands") instead of lying.
    hint(t) {
-@@ -20,9 +147,25 @@
+@@ -64,9 +191,25 @@
      const list = agents();
      const needs = list.filter(a => a.status === "blocked").length;
      const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);

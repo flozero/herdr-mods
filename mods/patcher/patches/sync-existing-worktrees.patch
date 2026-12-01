@@ -1,12 +1,12 @@
 diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-28 12:00:00
-+++ b/mods/menu/main.js	2026-11-28 12:00:00
+--- a/mods/menu/main.js	2026-12-01 13:43:40
++++ b/mods/menu/main.js	2026-12-01 13:46:34
 @@ -5,7 +5,7 @@
  
  import { View, div, svg } from "gpui-kit";
  import { v_flex, h_flex } from "gpui-base";
--import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";
-+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, setShared } from "herdr";
+-import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
++import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, shared, setShared } from "herdr";
  
  // Where a space is now: its first terminal's live folder, else where it was made.
  function place(s) {
@@ -28,7 +28,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    return `mods/workspace-chrome/${name}.svg`;
  }
  
-@@ -121,6 +121,7 @@
+@@ -168,6 +168,7 @@
      if (!it) return;
      closeOverlay(props()?.overlay);
      if (it[1] === "worktree") openOverlay({ mod: "my-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : it[2].action === "new" ? { width: 440, height: 400 } : { width: 440, height: 260 }), props: it[2] });
@@ -37,9 +37,9 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    }
  
 diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-11-28 12:00:00
-+++ b/mods/new-menu/main.js	2026-11-28 12:00:00
-@@ -60,7 +60,7 @@
+--- a/mods/new-menu/main.js	2026-12-01 13:43:52
++++ b/mods/new-menu/main.js	2026-12-01 13:44:02
+@@ -95,7 +95,7 @@
      const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
      const installed = this.agents.filter(a => a.installed);
      const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
@@ -48,7 +48,7 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
        .id("new-menu").track_focus(this.handle)
        .on_key_down((e) => {
          if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
-@@ -78,6 +78,7 @@
+@@ -113,6 +113,7 @@
        .child(div().h(1).mx(4).my(5).bg(t.border))
        .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new", here()), shortcut("space.new")))
        .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 400, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))

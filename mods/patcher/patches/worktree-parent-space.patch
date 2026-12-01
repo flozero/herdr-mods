@@ -1,15 +1,6 @@
 diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-30 12:43:54
-+++ b/mods/menu/main.js	2026-11-30 12:43:54
-@@ -5,7 +5,7 @@
- 
- import { View, div, svg } from "gpui-kit";
- import { v_flex, h_flex } from "gpui-base";
--import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, setShared } from "herdr";
-+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, shared, setShared } from "herdr";
- 
- // Where a space is now: its first terminal's live folder, else where it was made.
- function place(s) {
+--- a/mods/menu/main.js	2026-12-01 13:47:00
++++ b/mods/menu/main.js	2026-12-01 13:47:00
 @@ -20,16 +20,38 @@
    return folder ? { folder, machine: shown.machine ?? "" } : {};
  }
@@ -72,7 +63,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    return `mods/workspace-chrome/${name}.svg`;
  }
  
-@@ -104,6 +127,8 @@
+@@ -151,6 +174,8 @@
    init(_props, cx) {
      this.at = 0;
      this.git = null;
@@ -81,7 +72,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      this.handle = cx.focus_handle();
      this.handle.focus();
      const p = props();
-@@ -113,21 +138,28 @@
+@@ -160,21 +185,28 @@
        cx.spawn(async (cx) => {
          this.git = await checkout(folder, space.machine).catch(() => null);
          cx.notify();
@@ -113,8 +104,8 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
        .id("menu")
        .track_focus(this.handle)
 diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
---- a/mods/spaces/main.js	2026-11-30 12:43:54
-+++ b/mods/spaces/main.js	2026-11-30 12:43:54
+--- a/mods/spaces/main.js	2026-12-01 13:47:00
++++ b/mods/spaces/main.js	2026-12-01 13:47:00
 @@ -326,14 +326,22 @@
      const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
      const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
@@ -155,8 +146,8 @@ diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
      // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
      const active = sp.find(p => p.active)?.id;
 diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-30 12:43:54
-+++ b/mods/worktree/main.js	2026-11-30 12:43:54
+--- a/mods/worktree/main.js	2026-12-01 13:47:00
++++ b/mods/worktree/main.js	2026-12-01 13:47:00
 @@ -2,7 +2,7 @@
  // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
  
