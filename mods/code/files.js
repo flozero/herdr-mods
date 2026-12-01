@@ -29,7 +29,7 @@ export function folderFor(row) {
 const PATCH_EXTENSIONS = new Set(["patch", "diff", "rej"]);
 export const isPatch = (path) => PATCH_EXTENSIONS.has((/\.([^./]+)$/.exec(path)?.[1] ?? "").toLowerCase());
 
-export const PATCH_COLORS = { add: "#22c55e1f", del: "#ef444426", hunk: "#3b82f61f", head: "#8080801a" };
+export const PATCH_COLORS = { add: "#22c55e2e", del: "#ef444430", hunk: "#3b82f630", head: "#80808026" };
 
 // One background per line of a patch: added, deleted, the hunk headers and the file headers.
 export function patchHighlights(text) {

@@ -328,15 +328,15 @@ const lineCounts = (file) => {
   return counts;
 };
 const GREP_DEBOUNCE = 500;
-const REFERENCE_COLOR = "#eab30826";
-const PEEK_BG = "#ef444412";
-const DIFF_DELETED = "#ef44441a";
+const REFERENCE_COLOR = "#eab30838";
+const PEEK_BG = "#ef444422";
+const DIFF_DELETED = "#ef444430";
 const DELETED_MARK = "\u2212 ";
 const LIVE_DIFF_DELAY = 300;
 const CHANGE_DELAY = 150;
 const DIFF_SYNC_DELAY = 100;
-const DIFF_ADDED = "#22c55e12";
-const DIFF_GAP = "#8080800f";
+const DIFF_ADDED = "#22c55e2e";
+const DIFF_GAP = "#80808020";
 const COMMIT_ROWS = 20000;
 const GRAPH_ROW = 22;
 const DIFF_ROW = 18;
@@ -353,7 +353,7 @@ const laneRuns = (graph) => {
 };
 const LANE_COLORS = ["#3b82f6", "#f59e0b", "#a855f7", "#14b8a6", "#ef4444", "#84cc16"];
 const NOTE_MARK = "\u2503 ";
-const NOTE_BG = "#f59e0b1c";
+const NOTE_BG = "#f59e0b2e";
 const NOTE_LINES = 40;
 const isVirtual = (line) => line.startsWith(DELETED_MARK) || line.startsWith(NOTE_MARK);
 const FIND_COLOR = "#eab30840";
@@ -3230,8 +3230,8 @@ export default class Code extends View {
         .font_family(MONO).text_size(12).cursor_pointer()
         .child(iconElement(fileIcon(file.new_path), t.dim))
         .child(div().flex_1().min_w(0).truncate().child(file.renamed_file ? `${file.old_path} → ${file.new_path}` : file.new_path))
-        .child(div().flex_none().text_size(10.5).text_color("#16a34a").child(added ? `+${added}` : ""))
-        .child(div().flex_none().text_size(10.5).text_color("#dc2626").child(removed ? `−${removed}` : ""));
+        .child(div().flex_none().text_size(10.5).text_color(CHANGE_COLORS.added).child(added ? `+${added}` : ""))
+        .child(div().flex_none().text_size(10.5).text_color(CHANGE_COLORS.deleted).child(removed ? `−${removed}` : ""));
     }
     const { row } = item;
     const kind = row.kind;
@@ -3292,8 +3292,8 @@ export default class Code extends View {
         .child(h_flex().flex_1().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().when(row.file.deleted_file, (el) => el.text_color(CHANGE_COLORS.deleted)).child(basename(row.file.new_path)))
           .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(row.file.new_path.slice(0, -basename(row.file.new_path).length - 1))))
-        .child(div().flex_none().text_size(10.5).text_color("#16a34a").child(row.added ? `+${row.added}` : ""))
-        .child(div().flex_none().text_size(10.5).text_color("#dc2626").child(row.removed ? `−${row.removed}` : "")),
+        .child(div().flex_none().text_size(10.5).text_color(CHANGE_COLORS.added).child(row.added ? `+${row.added}` : ""))
+        .child(div().flex_none().text_size(10.5).text_color(CHANGE_COLORS.deleted).child(row.removed ? `−${row.removed}` : "")),
       (row) => (row.file.deleted_file ? this.openGone(row.file) : this.open(row.file.new_path, null))));
   }
 
@@ -3363,7 +3363,7 @@ export default class Code extends View {
         ? iconElement([OWN_ICON(row.open ? "folder-open" : "folder"), null], t.dim)
         : iconElement(fileIcon(row.path), t.dim))
       .child(div().min_w(0).truncate()
-        .when(this.changedPaths.has(row.path), (el) => el.text_color(this.changedPaths.get(row.path) === "added" ? "#16a34a" : "#d97706"))
+        .when(this.changedPaths.has(row.path), (el) => el.text_color(this.changedPaths.get(row.path) === "added" ? CHANGE_COLORS.added : COMMENT_COLOR))
         .child(row.name)), (row) => (row.kind === "folder" ? this.toggle(row.path) : this.open(row.path, null)), this.treeScroll,
       (row) => { this.menuRow = row; })
       .on_mouse_down("right", (e) => this.openMenu(e))
