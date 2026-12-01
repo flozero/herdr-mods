@@ -1,6 +1,6 @@
 # skills
 
-The workflows and their steps (`workflow-*`, `sdlc-*`, `ui-*`, `debug-*`; `workflow-build` is `workflow-linear-build` with no Linear issue) are here. A skill linked like that is left alone by `./install-skills.sh`.
+The workflows and their steps (`workflow-*`, `sdlc-*`, `ui-*`; `workflow-build` is `workflow-linear-build` with no Linear issue), generic: nothing in them names a company, its repos or its tools. Skills tied to a workplace live in that workplace's own repo and are linked into `~/.claude/skills` from there; `./install-skills.sh` leaves a linked skill alone.
 
 `./install-skills.sh` copies each `skills/<name>/SKILL.md` still here to `~/.claude/skills/<name>/` (a copy you edited is kept, and a skill this repo no longer ships is removed unless you edited it), `hooks/*.sh` to `~/.claude/hooks/`, and `statusline/statusline.sh` to `~/.claude/statusline.sh`.
 
