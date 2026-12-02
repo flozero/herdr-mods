@@ -40,3 +40,5 @@ Comment je parle et comment j'écris. À lire avant de me répondre ou d'écrire
 Quand je réécris une phrase ou corrige ta façon de me parler, propose une ligne ici et ajoute-la quand je dis oui. Au-delà de ~30 lignes, propose de les regrouper dans les sections au-dessus.
 
 Format : `date · « avant » → « après » : règle`
+
+2026-12-01 · « longues explications + proposer la suite » → « réponse directe » : répondre seulement à la question, sans proposer d'action
