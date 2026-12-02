@@ -71,13 +71,17 @@ export async function worktreeStamp(exec, top) {
   return (await exec("sh", ["-c", STAMP, "sh", top])).stdout;
 }
 
+// The patch with a/ and b/ whatever the person's git config says (diff.mnemonicPrefix gives c/, i/, w/; diff.noprefix none):
+// the paths are read from these prefixes.
+const PREFIX = ["--src-prefix=a/", "--dst-prefix=b/"];
+
 const withRows = (max) => (f) => ({ ...f, too_large: f.diff.length > max, rows: f.diff.length > max ? [] : parseDiff(f.diff) });
 
 async function diffFiles(git, against, { maxUntracked = 200, max = 400000 } = {}) {
-  const diff = await git(["diff", "--no-color", "--no-ext-diff", "-M", against]);
+  const diff = await git(["diff", "--no-color", "--no-ext-diff", ...PREFIX, "-M", against]);
   if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
   const untracked = (await git(["ls-files", "--others", "--exclude-standard"])).stdout.split("\n").filter(Boolean).slice(0, maxUntracked);
-  const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", "--", "/dev/null", path])));
+  const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", ...PREFIX, "--", "/dev/null", path])));
   return { files: splitGitDiff([diff.stdout, ...extra.map((x) => x.stdout)].join("\n")).map(withRows(max)), untracked };
 }
 
@@ -111,7 +115,7 @@ export async function commitGraph(exec, top, { refs = [], limit = 300 } = {}) {
 }
 
 export async function commitDiff(exec, top, sha, { max = 400000 } = {}) {
-  const shown = await exec("git", ["-C", top, "show", "--no-color", "--no-ext-diff", "-M", "--diff-merges=first-parent", "--format=%H%n%an%n%ar%n%B", sha]);
+  const shown = await exec("git", ["-C", top, "show", "--no-color", "--no-ext-diff", ...PREFIX, "-M", "--diff-merges=first-parent", "--format=%H%n%an%n%ar%n%B", sha]);
   if (shown.code !== 0) throw new Error(shown.stderr.trim() || "git show failed");
   const start = shown.stdout.search(/^diff --git /m);
   const head = (start < 0 ? shown.stdout : shown.stdout.slice(0, start)).replace(/\s+$/, "").split("\n");

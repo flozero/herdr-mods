@@ -71,6 +71,10 @@ export async function worktreeStamp(exec, top) {
   return (await exec("sh", ["-c", STAMP, "sh", top])).stdout;
 }
 
+// The patch with a/ and b/ whatever the person's git config says (diff.mnemonicPrefix gives c/, i/, w/; diff.noprefix none):
+// the paths are read from these prefixes.
+const PREFIX = ["--src-prefix=a/", "--dst-prefix=b/"];
+
 export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max = 400000, base = null } = {}) {
   const git = (args) => exec("git", ["-C", top, ...args]);
   const names = async (args) => new Set((await git(["diff", "--name-only", "--no-ext-diff", "-M", ...args])).stdout.split("\n").filter(Boolean));
@@ -83,10 +87,10 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
   const stamp = await worktreeStamp(exec, top);
   const mb = await git(["merge-base", "HEAD", target]);
   const fork = mb.code === 0 ? mb.stdout.trim() : null;
-  const diff = await git(["diff", "--no-color", "--no-ext-diff", "-M", fork ?? "HEAD"]);
+  const diff = await git(["diff", "--no-color", "--no-ext-diff", ...PREFIX, "-M", fork ?? "HEAD"]);
   if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
   const untracked = (await git(["ls-files", "--others", "--exclude-standard"])).stdout.split("\n").filter(Boolean).slice(0, maxUntracked);
-  const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", "--", "/dev/null", path])));
+  const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", ...PREFIX, "--", "/dev/null", path])));
   const count = async (range) => Number((await git(["rev-list", "--count", range])).stdout.trim()) || 0;
   const upstream = `origin/${branch}`;
   const pushed = branch !== "HEAD" && (await git(["rev-parse", "--verify", "--quiet", upstream])).code === 0;

@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState, ScrollHandle, Scrollbar, TextView, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { theme, props, focused, exec, home, appHome, readTextFile, writeTextFile, closeOverlay, run, watchFolder, shared, setShared } from "herdr";
+import { theme, props, focused, exec, home, appHome, readTextFile, writeTextFile, closeOverlay, run, watchFolder, shared, setShared, settings } from "herdr";
 import { launch, fileUri, uriPath } from "./lsp.js";
 import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
@@ -31,6 +31,8 @@ const readComments = async () => {
 };
 const SERVERS_DIR = () => `${CACHE_DIR()}/servers`;
 const stop = (_e, cx) => cx.stop_propagation();
+// The pointer comes in real pixels, but Herdr multiplies every length a mod writes by its zoom: divide by it.
+const herdrZoom = () => Number(settings()?.zoom) || 1;
 // ctrl + the platform key (Super on Linux) held with a click: show where the symbol is used. Super alone moves windows on Omarchy,
 // ctrl alone is the editor's go to definition, so the two together are free.
 const usesChord = (modifiers) => Boolean(modifiers?.control && modifiers?.platform);
@@ -1934,9 +1936,10 @@ export default class Code extends View {
   openMenu(e) {
     const row = this.menuRow;
     this.menuRow = null;
-    const at = e.local_position ?? { x: 20, y: 20 };
-    const height = e.bounds?.height ?? 600;
-    const width = e.bounds?.width ?? this.sideWidth;
+    const zoom = herdrZoom();
+    const at = e.local_position ? { x: e.local_position.x / zoom, y: e.local_position.y / zoom } : { x: 20, y: 20 };
+    const height = e.bounds ? e.bounds.height / zoom : 600;
+    const width = e.bounds ? e.bounds.width / zoom : this.sideWidth;
     this.menu = { row, x: Math.max(4, Math.min(at.x, width - MENU_W - 4)), y: at.y + MENU_H > height ? Math.max(4, at.y - MENU_H) : at.y, confirm: false };
     this.redraw();
   }
@@ -2353,7 +2356,7 @@ export default class Code extends View {
 
   resize(e) {
     if (!this.resizing) return;
-    const width = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, this.resizing.width + e.position.x - this.resizing.x)));
+    const width = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, this.resizing.width + (e.position.x - this.resizing.x) / herdrZoom())));
     if (width === this.sideWidth) return;
     this.sideWidth = width;
     this.redraw();
