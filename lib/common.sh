@@ -47,6 +47,14 @@ os.replace(target + ".tmp", target)
 PY
 }
 
+# add_keys <file>: merge_keys, and keep the file in herdr-mods/keys/ so the patcher (mods/patcher/keys.js) puts its
+# keys back at every start when something else replaced keys.json (Omarchy's omarchy-refresh-herdr-app does).
+add_keys() {
+  merge_keys "$1"
+  mkdir -p "$dest/herdr-mods/keys"
+  cp "$1" "$dest/herdr-mods/keys/$(basename "$1")"
+}
+
 # retarget_keys <section> "<key> <from> <to>"...: a key that still has the action Herdr gives it (or none) gets <to>;
 # one you changed is kept.
 retarget_keys() {
@@ -113,9 +121,9 @@ install_group() {
       echo "  created mods/$m/config.json"
     fi
   done
-  if [ "$(uname)" = Darwin ]; then merge_keys "$here/keys/$group.json"; fi
-  if [ -f "$here/keys/$group.linux.json" ]; then merge_keys "$here/keys/$group.linux.json"
-  elif [ "$(uname)" != Darwin ]; then merge_keys "$here/keys/$group.json"; fi
+  if [ "$(uname)" = Darwin ]; then add_keys "$here/keys/$group.json"; fi
+  if [ -f "$here/keys/$group.linux.json" ]; then add_keys "$here/keys/$group.linux.json"
+  elif [ "$(uname)" != Darwin ]; then add_keys "$here/keys/$group.json"; fi
   for s in $group_skills; do install_skill "$s"; done
   if command -v herdr-app >/dev/null 2>&1; then
     for m in $mods; do herdr-app check "$dest/mods/$m" | sed 's/^/  /'; done

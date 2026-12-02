@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify, props, closeOverlay, run, theme, shared, checking, updates } from "herdr";
+import { KEYS_DIR, restoreKeys, formatKeys } from "./keys.js";
 
 const COPIES = [
   { from: "mods/worktree", to: "mods/my-worktree" },
@@ -94,6 +95,34 @@ async function check(home, root, c) {
   }
 }
 
+// The mods' keys missing from keys.json (replaced by Omarchy, say) go back; see keys.js.
+async function putBackKeys() {
+  const home = appHome();
+  const listed = await exec("sh", ["-c", 'for f in "$1"/*.json; do [ -f "$f" ] && printf "%s\\n" "$f"; done; true', "sh", `${home}/${KEYS_DIR}`]);
+  const files = listed.stdout.split("\n").filter(Boolean);
+  if (!files.length) return [];
+  const wanted = [];
+  for (const file of files) {
+    try { wanted.push(JSON.parse((await readTextFile(file)) ?? "{}")); } catch { /* a broken file adds nothing */ }
+  }
+  const path = `${home}/keys.json`;
+  const old = await readTextFile(path);
+  let mine;
+  try { mine = old === null ? {} : JSON.parse(old); } catch { return []; } // a keys.json that doesn't parse is left to the person
+  const { keys, added } = restoreKeys(mine, wanted);
+  if (added.length) await writeTextFile(path, formatKeys(keys), old);
+  return added;
+}
+
+function keysRestored(added) {
+  if (!added.length) return;
+  notify({
+    title: "Herdr shortcuts put back",
+    body: `${added.length} shortcuts of the mods were missing from keys.json (replaced by another program, Omarchy's refresh for one): ${added.slice(0, 6).map((k) => k.split(" ")[1]).join(", ")}${added.length > 6 ? ", …" : ""}.`,
+    level: "info",
+  });
+}
+
 async function report(patches, copies) {
   const path = `${appHome()}/patcher.error`;
   const old = await readTextFile(path);
@@ -141,6 +170,11 @@ export default class Patcher extends View {
     this.error = "";
     cx.notify();
     cx.spawn(async (cx) => {
+      try {
+        keysRestored(await putBackKeys());
+      } catch (error) {
+        notify({ title: "Couldn't put the Herdr shortcuts back", body: String(error), level: "error" });
+      }
       try {
         const { patches, copies } = await apply();
         this.patches = patches;

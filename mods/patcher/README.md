@@ -31,6 +31,14 @@ patcher window.
 The copies (`mods/my-*`, `layouts/my-main.json`) are generated: never edit them, edit the
 patches. Each generated mod folder has a `GENERATED.md` listing the patches that changed it.
 
+## The mods' shortcuts
+
+Before the patches, the patcher puts back the mods' keys that `~/.config/herdr-app/keys.json`
+lacks (`keys.js`). Something else can replace that file: Omarchy's `omarchy-refresh-herdr-app`
+copies its own keymap over it. Each `install-*.sh` keeps the keys files it merged in
+`~/.config/herdr-app/herdr-mods/keys/`, and every key of those missing from `keys.json` is
+added back, with a toast naming them. A key that is there with another action is kept.
+
 ## Settings
 
 Patched mods read the person's `~/.config/herdr-app/settings.json` (Herdr keeps keys it

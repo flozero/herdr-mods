@@ -24,6 +24,10 @@ It frees: Full screen, Switch input language (both), Toggle scratchpad, Calendar
 
 `./install-herdr.sh` (Linux only, `install-all.sh` runs it) gives Herdr the macOS keymap, with cmd = Super, from `keys/herdr.linux.json`: `cmd-d` / `cmd-shift-d` split right / down, `cmd-t` new tab (`ctrl-shift-w` closes one: `Super + W` is Omarchy's close window, as is `Super + Q`), `ctrl-1..9` a space (it moves Linux's own `ctrl-1..9` from tabs to spaces, unless you changed them), `cmd-n` new space, `cmd-shift-[` / `]` previous / next tab, `cmd-alt-[` / `]` previous / next space, `cmd-[` / `]` previous / next agent, `cmd-alt-arrows` go to a pane, `cmd-shift-enter` zoom the pane, `cmd-shift-w` close it, `cmd-p` the picker, `cmd-b` the sidebar, `cmd-shift-l` the layout, `cmd-f` search in a terminal. Linux's own keys keep working next to them.
 
+### When Omarchy replaces Herdr's keys
+
+Omarchy can copy its own keymap over `~/.config/herdr-app/keys.json` (`omarchy-refresh-herdr-app`, which a migration ran on 2026-11-29, keeping the old file as `keys.json.bak.<timestamp>`): every key of the mods goes. The installers keep each keys file they merged in `~/.config/herdr-app/herdr-mods/keys/`, and the [patcher](mods/patcher/README.md) adds back the missing ones at every start (and `ctrl-alt-p`); a toast says which. A key you bound to something else stays yours. Your other own keys come back only from the `.bak`.
+
 Left to the Linux keys, because Linux has one that everyone knows or because Omarchy needs the chord: zoom (`ctrl-=`, `ctrl--`, `ctrl-0`), settings and help (`ctrl-,`, `ctrl-?`), the palette (`ctrl-shift-p`), `cmd-q` (`Super + Q` closes the window) and `cmd-m` (Omarchy minimizes).
 
 ## Update
