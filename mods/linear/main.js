@@ -3187,7 +3187,9 @@ export default class Linear extends View {
         .child(btn("d-actions", `${tr.actions}  ▾`, (cx) => { this.actionsOpen = !this.actionsOpen; cx.notify(); })))
       .when(this.actionsOpen, (el) => el.child(v_flex().id("d-actions-menu").p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
         .child(this.menuRow(t, "d-act-worktree", false, (cx) => { this.actionsOpen = false; this.openStart(issue, cx); })
-          .child(div().flex_1().child(tr.startWorktree)))))
+          .child(div().flex_1().child(tr.startWorktree)))
+        .child(this.menuRow(t, "d-act-copy-link", false, (cx) => { this.actionsOpen = false; this.copy(issue.url, "URL", cx); })
+          .child(div().flex_1().child(tr.copyLink)))))
       // The agent: one wide button (status, then where it runs) that goes to its tab; its branch below.
       .when(Boolean(link), (el) => el.child(v_flex().gap(6)
         .child(this.agentBadge(t, link, `db-${id}`, true).flex_1().w_full().h(36).px(10).gap(7).text_size(13).bg(t.raised)
