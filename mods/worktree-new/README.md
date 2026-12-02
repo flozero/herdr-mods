@@ -10,6 +10,7 @@
 - New worktree asks for a first message to the agent (several lines, `⌘↵` creates), the branch (suggested from the message), the space's name and **skills** in a sidebar: the ones in `~/.claude/skills`, the repo's `.claude/skills` and your installed plugins (as `<plugin>:<skill>`) whose name starts with the prefix typed above them (kept for next time, `workflow-` at first, several split by commas, empty for all). A click writes "Use the <name> skill." on its own line where the cursor is, so you arrange the message; `manual` marks a skill with `disable-model-invocation: true`. To offer another skill, write one with the prefix. A new branch starts from origin's default branch; with a message, the space starts the agent on it after the setup. Linear's Work with the agent opens the same dialog, filled in from the issue.
 - Remove worktree runs the teardown, can delete the branch, and removes a locked worktree on a second Enter.
 - A worktree made outside the dialog (git, an agent) gets its space in the background (`worktree-sync`).
+- An agent can run New worktree too: `~/.config/herdr-app/mods/worktree-sync/cli/request.sh --branch <branch> [--name <space>] [--model <model>] < first-message`. The dialog opens and creates at once (setup, space, agent), and the script prints the checkout and the agent's `hc` address, to talk to it with `hc send`, `hc wait` and `hc read`. `sdlc-orchestrate` makes one per part this way.
 - New space starts in the folder you are in.
 
 ## Keys

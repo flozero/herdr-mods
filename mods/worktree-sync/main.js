@@ -1,8 +1,12 @@
 import { View, div } from "gpui-kit";
-import { spaces, panes, exec, run, shared, checking, watchFolder, notify } from "herdr";
+import { spaces, panes, exec, run, shared, checking, watchFolder, notify, openOverlay, appHome, readTextFile, writeTextFile } from "herdr";
+import { readdir, unlink, mkdir } from "fs/promises";
 
 const FALLBACK = 60_000;
 const CLAIM = 600_000;
+// An agent asks for a worktree by dropping <id>.request.json in data/worktree-requests (cli/request.sh); the answer is <id>.done.json or <id>.error.json.
+const requestsDir = () => `${appHome()}/data/worktree-requests`;
+const REQUEST_WAIT = 600_000;
 
 function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
@@ -43,6 +47,7 @@ export default class WorktreeSync extends View {
     this.places = "";
     this.handled = shared("worktree-sync.request")?.at ?? null;
     cx.timer.every(FALLBACK, (cx) => this.look(cx));
+    cx.spawn(async () => { try { await mkdir(requestsDir(), { recursive: true }); } catch {} });
     cx.timer.every(2000, (cx) => {
       const request = shared("worktree-sync.request");
       if (request?.at && request.at !== this.handled) {
@@ -51,6 +56,7 @@ export default class WorktreeSync extends View {
           try { await this.syncExisting(request.space); } catch (error) { notify({ title: "Couldn't sync worktrees", body: String(error?.message ?? error), level: "error" }); }
         });
       }
+      this.requests(cx);
       const ps = panes();
       const now = JSON.stringify(spaces().map((s) => [s.machine ?? null, place(s, ps)]));
       if (now === this.places) return;
@@ -113,6 +119,58 @@ export default class WorktreeSync extends View {
       if (on === null) this.watch(dir, cx);
     }
     try { localStorage.setItem("seen", JSON.stringify(this.seen)); } catch {}
+  }
+
+  // One request at a time: New worktree opens with its props and creates at once (setup, space, agent),
+  // as from the dialog; the request is done when its branch has a checkout with a space.
+  requests(cx) {
+    if (this.reading) return;
+    this.reading = true;
+    cx.spawn(async () => {
+      try { this.request ? await this.follow() : await this.take(); }
+      catch (error) { notify({ title: "Worktree request failed", body: String(error?.message ?? error), level: "error" }); }
+      this.reading = false;
+    });
+  }
+
+  async take() {
+    const name = (await readdir(requestsDir()).catch(() => [])).filter((n) => n.endsWith(".request.json")).sort()[0];
+    if (!name) return;
+    const id = name.slice(0, -".request.json".length);
+    const file = `${requestsDir()}/${name}`;
+    const text = await readTextFile(file);
+    await unlink(file).catch(() => {});
+    let r;
+    try { r = JSON.parse(text ?? ""); } catch { return this.answer(id, "error", { error: "The request isn't JSON." }); }
+    if (typeof r?.folder !== "string" || typeof r?.branch !== "string" || !r.folder || !r.branch.trim()) {
+      return this.answer(id, "error", { error: "The request needs a folder and a branch." });
+    }
+    const argv = Array.isArray(r.argv) && r.argv.length && r.argv.every((a) => typeof a === "string") ? r.argv : undefined;
+    this.request = { id, folder: r.folder, branch: r.branch.trim(), at: Date.now() };
+    openOverlay({
+      mod: "my-worktree", kind: "dialog", width: 800, height: 560,
+      props: { action: "new", folder: r.folder, branch: this.request.branch, name: String(r.name ?? ""), message: String(r.message ?? ""), argv },
+    });
+  }
+
+  async follow() {
+    const { id, folder, branch, at } = this.request;
+    const r = await exec("git", ["worktree", "list", "--porcelain"], { cwd: folder });
+    const list = r.code === 0 ? parse(r.stdout) : [];
+    const c = list.find((x) => x.branch === branch);
+    if (c && hasSpace(c, list, null, spaces(), panes())) {
+      this.request = null;
+      return this.answer(id, "done", { path: c.path, branch });
+    }
+    if (Date.now() - at > REQUEST_WAIT) {
+      this.request = null;
+      return this.answer(id, "error", { error: `No worktree with a space for ${branch} after ${REQUEST_WAIT / 60_000} minutes: New worktree may say why.` });
+    }
+  }
+
+  async answer(id, kind, body) {
+    try { await writeTextFile(`${requestsDir()}/${id}.${kind}.json`, JSON.stringify(body) + "\n", null); }
+    catch (error) { console.log(`worktree-sync: answer ${id}: ${error}`); }
   }
 
   async syncExisting(spaceId) {

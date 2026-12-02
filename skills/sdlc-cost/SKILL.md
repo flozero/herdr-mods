@@ -9,7 +9,7 @@ argument-hint: "<ID, idea, build or UI slug>"
 
 Conventions: `../sdlc-conventions/SKILL.md`.
 
-1. Sessions: this one (`$CLAUDE_CODE_SESSION_ID`), its sub-agents, and every `claude --resume` id in the memory file and the merge request descriptions. Transcripts: `~/.claude/projects/*/<id>.jsonl`; sub-agents under `~/.claude/projects/*/<id>/subagents/`.
+1. Sessions: this one (`$CLAUDE_CODE_SESSION_ID`), its sub-agents, and every `claude --resume` id in the memory file (its **Sessions**: one per part's space) and the merge request descriptions. Transcripts: `~/.claude/projects/*/<id>.jsonl`; sub-agents under `~/.claude/projects/*/<id>/subagents/`.
 2. Sum each assistant message's `message.usage` (input, output, cache write, cache read) per model; price it with Anthropic's current pricing page, not memory.
 3. Merge into `~/dev/costs/<year>/<month>/agent-costs.json`: read it just before writing, write a temporary file, move it over. A session already in `sessions` is not counted again.
 

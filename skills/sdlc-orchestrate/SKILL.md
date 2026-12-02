@@ -1,6 +1,6 @@
 ---
 name: sdlc-orchestrate
-description: "Several merge requests: one worktree and one sub-agent per sub-issue; a stack in order, independent ones in parallel."
+description: "Several merge requests: one worktree, space and Claude session per sub-issue, talked to with hc; a stack in order, independent ones in parallel."
 disable-model-invocation: true
 argument-hint: "<ID>"
 ---
@@ -9,8 +9,14 @@ argument-hint: "<ID>"
 
 Conventions: `../sdlc-conventions/SKILL.md`. Without Linear, a sub-issue is a part of the memory file's **Parts**.
 
-1. Per sub-issue, a worktree: `git worktree add --no-track -b <branch> <dir>/<branch slug> <base>`. The base is origin's default branch, or the branch below in a stack; `<dir>` is `worktrees.directory` in `~/.config/herdr-app/settings.json`, else `~/.herdr/worktrees/<repo>`.
-2. Per sub-issue, a sub-agent in its worktree, given the sub-issue id, its part of `[spec]`, the memory file's path, and "Follow <the absolute path of `../sdlc-build-mr/SKILL.md`>". Model by risk: Sonnet for 0-2, Opus for 3-4. A stack: each starts once the one below has its merge request. Independent ones: in parallel.
-3. A sub-agent stuck on a question, or with a merge request proposal to validate (`sdlc-create-mr`): ✋ ask Florent, send the answer back. A sub-agent never opens its merge request before Florent validated the proposal.
+1. Per sub-issue, its own Herdr space with a Claude session, made by New worktree's flow (setup, space, agent): never the Agent tool, never a bare `git worktree add`.
+   ```sh
+   ~/.config/herdr-app/mods/worktree-sync/cli/request.sh --branch <branch> --name <sub-issue id or part> --model <sonnet|opus> <<'EOF'
+   <the first message>
+   EOF
+   ```
+   It prints `path=` (the checkout) and `terminal=` (the session's `hc` address). A new branch starts from origin's default branch; in a stack, first `git branch <branch> <the branch below>`, then the request checks it out. The first message: the sub-issue id, its part of `[spec]`, the memory file's path, "First add `claude --resume $CLAUDE_CODE_SESSION_ID` under **Sessions** in the memory file", "Follow <the absolute path of `../sdlc-build-mr/SKILL.md`>", and "A question or a merge request proposal: end your turn with it and wait". Write each part's branch, path and terminal in the memory file. Model by risk: `sonnet` for 0-2, `opus` for 3-4. A stack: each starts once the one below has its merge request. Independent ones: in parallel.
+2. Follow them with `hc wait <terminal>` (it returns when the session stops working) and `hc read <terminal>` (its screen).
+3. A session stuck on a question, or with a merge request proposal to validate (`sdlc-create-mr`): ✋ ask Florent, send the answer back with `hc send <terminal> "<answer>"`. A session never opens its merge request before Florent validated the proposal. Florent may answer in its space himself: read it before asking.
 
 Done when every sub-issue has its merge request, and Florent has one line per merge request: link, risk, confidence.
