@@ -11,6 +11,7 @@ import { Store } from "./store.js";
 import { agentArgv, agentName, askArgv } from "./agent.js";
 import { keyLabels } from "./kbd.js";
 import { linksFile } from "./links.js";
+import { filterShortcuts } from "./shortcuts.js";
 
 const BASE = "mods/sentry";
 const ICON = `${BASE}/icons`;
@@ -38,6 +39,7 @@ const ERR = {
   rate: "Sentry is rate limiting: try again in a minute", network: "Couldn't reach Sentry",
 };
 const stop = (_e, cx) => cx.stop_propagation();
+const SHORTCUTS_MAX_H = 380;
 const load = (k, d) => STORE.get(k, d);
 const save = (k, v) => STORE.set(k, v);
 let platform;
@@ -59,6 +61,12 @@ export default class Sentry extends View {
     this.pending = new Map(); this.saveSeq = 0; this.saveCount = 0; this.saveChain = Promise.resolve(); this.saveErrors = [];
     this.pop = null; this.popSel = 0; this.actionsOpen = false; this.picker = null;
     this.shortcuts = false; this.typing = false; this.composing = false; this.noteFor = null;
+    this.shortcutsRows = null;
+    this.shortcutsBack = false;
+    this.shortcutsFind = InputState.new({ placeholder: "Search the shortcuts" });
+    this.shortcutsFind.on("change", (_e, cx) => cx.notify());
+    // Clicked while a field had the keyboard: closing gives it to the view, not to a search no longer drawn.
+    this.shortcutsFind.on("focus", () => { if (this.shortcuts) this.shortcutsBack = true; });
     this.openGroups = {}; this.crumbsAll = {}; this.repos = {}; this.askers = {};
     this.width = 1000;
     this.listScroll = ScrollHandle.new();
@@ -137,7 +145,7 @@ export default class Sentry extends View {
   }
 
   keepFocus() {
-    if (props()?.overlay || this.typing || this.composing) return;
+    if (props()?.overlay || this.shortcuts || this.typing || this.composing) return;
     const f = focused();
     const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
     const was = this.lastPane;
@@ -775,7 +783,8 @@ export default class Sentry extends View {
   onKey(e, cx) {
     const k = e.keystroke.replace(/(^|-)fn-/, "$1");
     if (k === "cmd-r" || k === "ctrl-r") { this.reload(cx); cx.stop_propagation(); return; }
-    if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.shortcuts = !this.shortcuts; cx.notify(); cx.stop_propagation(); return; }
+    if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
+    if (this.shortcuts) return; // the search has the keys, the view's own wait
     if (this.handle.is_focused()) { this.typing = false; this.composing = false; }
     const issue = this.selected();
     if (this.composing) {
@@ -1246,15 +1255,35 @@ export default class Sentry extends View {
       ["p", "Whose issues"], ["t", "Period"], ["f", "Sort"], ...issue, ["⌘R", "Refresh"], ["Esc", "Close"], ["⌃⇧H", "Shortcuts"]];
   }
 
+  // The keyboard goes to the search only when the view has it, and back to the view on close. A field being
+  // typed in keeps it, since leaving it saves or closes it; a click on the search takes it.
+  toggleShortcuts(cx) {
+    this.shortcuts = !this.shortcuts;
+    if (this.shortcuts) {
+      this.shortcutsRows = this.shortcutRows();
+      this.shortcutsFind.set_value("");
+      this.shortcutsBack = this.handle.is_focused();
+      if (this.shortcutsBack) this.shortcutsFind.focus();
+    } else if (this.shortcutsBack) {
+      this.shortcutsBack = false;
+      this.handle.focus();
+    }
+    cx.notify();
+  }
+
   shortcutsView(t) {
-    return h_flex().id("shortcuts-back").absolute().inset_0().items_center().justify_center().bg("#0000002e")
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.shortcuts = false; cx.notify(); })
-      .child(v_flex().id("shortcuts").w(460).max_h_full().p(14).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover).overflow_hidden()
+    const rows = filterShortcuts(this.shortcutsRows ?? this.shortcutRows(), this.shortcutsFind.value());
+    return h_flex().id("shortcuts-back").absolute().inset_0().p(16).items_center().justify_center().bg("#0000002e")
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggleShortcuts(cx); })
+      .child(v_flex().id("shortcuts").w(440).max_h_full().p(14).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover).overflow_hidden()
         .on_mouse_down("left", stop).on_scroll_wheel((_e, cx) => cx.stop_propagation())
-        .child(div().pb(8).text_size(13).font_semibold().child("Shortcuts"))
-        .children(this.shortcutRows().map(([key, label], n) => h_flex().id(`shortcut-${n}`).h(24).gap(12).items_center()
-          .child(div().flex_1().text_size(12.5).child(label))
-          .child(div().px(6).py(1).rounded(4).bg(t.selected).text_size(11.5).child(kbd(key))))));
+        .child(div().flex_none().pb(8).text_size(13).font_semibold().child("Shortcuts"))
+        .child(Input.new(this.shortcutsFind).flex_none().h(28).mb(6).text_size(12.5))
+        .child(v_flex().id("shortcuts-list").min_h(0).max_h(SHORTCUTS_MAX_H).gap(2).overflow_y_scrollbar()
+          .when(!rows.length, (el) => el.child(div().py(6).text_size(12.5).text_color(t.dim).child("No shortcut matches")))
+          .children(rows.map(([key, label], n) => h_flex().id(`shortcut-${n}`).h(26).flex_none().gap(12).items_center()
+            .child(div().flex_1().text_size(12.5).child(label))
+            .child(div().px(6).py(1).rounded(4).bg(t.selected).text_size(11.5).child(kbd(key)))))));
   }
 
   footer(t) {
@@ -1266,6 +1295,6 @@ export default class Sentry extends View {
         (cx) => { cx.write_to_clipboard(this.errorReport()); this.say("Copied the error log", cx, "success"); }).h(20).px(8).text_size(11)))
       .child(div().flex_none().text_color(t.dim).child(this.me?.name ?? ""))
       .child(div().id("shortcuts-hint").px(6).rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click((_e, cx) => { this.shortcuts = !this.shortcuts; cx.notify(); }).child(kbd("Shortcuts ⌃⇧H")));
+        .on_mouse_down("left", stop).on_click((_e, cx) => this.toggleShortcuts(cx)).child(kbd("Shortcuts ⌃⇧H")));
   }
 }

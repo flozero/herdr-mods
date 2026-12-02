@@ -5,6 +5,7 @@ import { launch, fileUri, uriPath } from "./lsp.js";
 import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
+import { filterShortcuts } from "./shortcuts.js";
 import { deleteLines, cutLines, moveLines, duplicateLines } from "./lines.js";
 import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
@@ -104,6 +105,8 @@ const ACTIONS = [
 ];
 
 const FIXED_SHORTCUTS = [["cmd-click", "Go to definition"], ["ctrl-click, right click", "Show where it is used"], ["ctrl-cmd-click", "Show where it is used"], ["middle-click", "Close a tab (click it)"], ["down", "File finder: next file (⏎ opens it)"], ["up", "File finder: previous file"], ["escape", "Back to the editor, or cancel"]];
+
+const SHORTCUTS_MAX_H = 380;
 
 const KEY_SYMBOLS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘", enter: "⏎", escape: "Esc", left: "←", right: "→", up: "↑", down: "↓", tab: "⇥", click: " click", middle: "Middle" };
 
@@ -639,6 +642,11 @@ export default class Code extends View {
     this.config = {};
     this.keymap = keymapOf({});
     this.shortcutsShown = false;
+    this.shortcutsBack = null;
+    this.shortcutsFind = InputState.new({ placeholder: "Search the shortcuts" });
+    this.shortcutsFind.on("change", () => this.redraw());
+    // Clicked while a field had the keyboard: closing gives it to the view, not to a search no longer drawn.
+    this.shortcutsFind.on("focus", () => { if (this.shortcutsShown && !this.shortcutsBack) this.shortcutsBack = () => this.handle.focus(); });
     this.typing = null;
     this.finderAt = 0;
     this.finderQuery = "";
@@ -937,8 +945,20 @@ export default class Code extends View {
     this.redraw();
   }
 
+  // The keyboard goes to the search when an editor or the view has it, and back there on close. A field being
+  // typed in (a comment, the finder) keeps it: leaving it would change what it does; a click on the search takes it.
   toggleShortcuts() {
     this.shortcutsShown = !this.shortcutsShown;
+    if (this.shortcutsShown) {
+      this.shortcutsFind.set_value("");
+      const editor = this.typing?.state;
+      this.shortcutsBack = editor ? () => editor.focus() : this.handle.is_focused() ? () => this.handle.focus() : null;
+      if (this.shortcutsBack) this.shortcutsFind.focus();
+    } else {
+      const back = this.shortcutsBack;
+      this.shortcutsBack = null;
+      back?.();
+    }
     this.redraw();
   }
 
@@ -3046,6 +3066,13 @@ export default class Code extends View {
   onKey(e, cx) {
     const key = e.keystroke;
     const action = this.keymap.get(key);
+    if (this.shortcutsShown && action?.id !== "shortcuts") {
+      if (key === "escape") {
+        this.toggleShortcuts();
+        cx.stop_propagation();
+      }
+      return;
+    }
     if (action) {
       if (action.run(this, cx) === false) return;
     } else if ((key === "down" || key === "up") && this.finderFocus && this.search.results.length) this.moveFinder(key === "down" ? 1 : -1);
@@ -3055,7 +3082,6 @@ export default class Code extends View {
     else if (key === "escape" && this.references) this.closeReferences();
     else if (key === "escape" && this.commit) this.closeCommit();
     else if (key === "escape" && this.findOpen) this.closeFind();
-    else if (key === "escape" && this.shortcutsShown) this.toggleShortcuts();
     else if (key === "escape" && this.composer) this.cancelComment();
     else if (key === "escape" && this.current) this.focusActive(this.current);
     else if (key === "escape" && props()?.overlay) closeOverlay(props().overlay);
@@ -3078,20 +3104,24 @@ export default class Code extends View {
   }
 
   shortcutsModal(t) {
-    const rows = [...ACTIONS.map((action) => [this.keyFor(action.id), action.label]), ...FIXED_SHORTCUTS];
-    return div().id("shortcuts-backdrop").absolute().inset_0().flex().items_center().justify_center().bg("#0000002e")
+    const all = [...ACTIONS.map((action) => [this.keyFor(action.id), action.label]), ...FIXED_SHORTCUTS];
+    const rows = filterShortcuts(all.map(([key, label]) => [`${key} ${keyLabel(key)}`, label, key]), this.shortcutsFind.value());
+    return div().id("shortcuts-backdrop").absolute().inset_0().p(16).flex().items_center().justify_center().bg("#0000002e")
       .on_mouse_down("left", (_e, cx) => {
         cx.stop_propagation();
         this.toggleShortcuts();
       })
-      .child(v_flex().id("shortcuts").w(400).p(14).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover)
-        .on_mouse_down("left", stop)
-        .child(h_flex().pb(8).items_center()
+      .child(v_flex().id("shortcuts").w(400).max_h_full().p(14).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover).overflow_hidden()
+        .on_mouse_down("left", stop).on_scroll_wheel((_e, cx) => cx.stop_propagation())
+        .child(h_flex().flex_none().pb(8).items_center()
           .child(div().flex_1().text_size(13).font_semibold().child("Shortcuts"))
           .child(div().text_size(11).text_color(t.dim).child("change them in config.json → keys")))
-        .children(rows.map(([key, label], index) => h_flex().id(`shortcut-${index}`).h(26).gap(12).items_center()
-          .child(div().flex_1().text_size(12.5).child(label))
-          .child(div().px(6).py(1).rounded(4).bg(t.selected).font_family(MONO).text_size(11.5).child(keyLabel(key))))));
+        .child(Input.new(this.shortcutsFind).flex_none().h(28).mb(6).text_size(12.5))
+        .child(v_flex().id("shortcuts-list").min_h(0).max_h(SHORTCUTS_MAX_H).gap(2).overflow_y_scrollbar()
+          .when(!rows.length, (el) => el.child(div().py(6).text_size(12.5).text_color(t.dim).child("No shortcut matches")))
+          .children(rows.map(([, label, key], index) => h_flex().id(`shortcut-${index}`).h(26).flex_none().gap(12).items_center()
+            .child(div().flex_1().text_size(12.5).child(label))
+            .child(div().px(6).py(1).rounded(4).bg(t.selected).font_family(MONO).text_size(11.5).child(keyLabel(key)))))));
   }
 
   sidebar(t) {

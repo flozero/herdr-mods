@@ -14,6 +14,7 @@ import { agentArgv, agentName } from "./agent.js";
 import { keyLabels } from "./kbd.js";
 import { stackTree } from "./stack.js";
 import { parentKey, parentChoices, defaultParent } from "./parent.js";
+import { filterShortcuts } from "./shortcuts.js";
 
 
 const MONO = "JetBrains Mono";
@@ -69,6 +70,7 @@ const LOCAL_EVERY = 3000;
 const FILE_STATE = [["uncommitted", "not committed", "accent"], ["committed", "committed", "muted"], ["pushed", "pushed", "done"]];
 const GENERAL = { kind: "general" };
 const stop = (_e, cx) => cx.stop_propagation();
+const SHORTCUTS_MAX_H = 380;
 let platform;
 const kbd = (text) => keyLabels(text, (platform ??= appWindow()?.platform));
 const safeBranch = (b) => (/^[\w./-]+$/.test(String(b ?? "")) ? b : "<the source branch from glab mr view>");
@@ -127,6 +129,13 @@ export default class GitlabReview extends View {
   init(_props, cx) {
     this.focusUntil = Date.now() + 2000;
     this.handle = cx.focus_handle();
+    this.shortcuts = false;
+    this.shortcutsRows = null;
+    this.shortcutsBack = false;
+    this.shortcutsFind = InputState.new({ placeholder: "Search the shortcuts" });
+    this.shortcutsFind.on("change", (_e, cx) => cx.notify());
+    // Clicked while a field had the keyboard: closing gives it to the view, not to a search no longer drawn.
+    this.shortcutsFind.on("focus", () => { if (this.shortcuts) this.shortcutsBack = true; });
     this.cwd = props()?.cwd ?? this.focusedCwd();
     this.local = Boolean(props()?.local);
     this.remote = null;
@@ -239,7 +248,7 @@ export default class GitlabReview extends View {
   }
 
   keepFocus() {
-    if (props()?.overlay || this.composing || this.searchFocused || this.descFocused || this.peopleFocused || this.titleFocused || this.noteFocused) return;
+    if (props()?.overlay || this.shortcuts || this.composing || this.searchFocused || this.descFocused || this.peopleFocused || this.titleFocused || this.noteFocused) return;
     const f = focused();
     const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
     const was = this.lastPane;
@@ -2230,6 +2239,7 @@ export default class GitlabReview extends View {
     if (this.actionsMenu && k === "escape") { this.toggleActionsMenu(cx); cx.stop_propagation(); return; }
     if (this.composerMenu && k === "escape") { this.toggleComposerMenu(this.composerMenu, cx); cx.stop_propagation(); return; }
     if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
+    if (this.shortcuts) return; // the search has the keys, the view's own wait
     if (this.peopleFocused || (this.peoplePick && k === "escape")) {
       if (this.peopleKey(k, cx)) cx.stop_propagation();
       return;
@@ -2771,20 +2781,35 @@ export default class GitlabReview extends View {
         .child("Shortcuts ⌃⇧H"));
   }
 
+  // The keyboard goes to the search only when the view has it, and back to the view on close. A field being
+  // typed in keeps it, since leaving it saves or closes it; a click on the search takes it.
   toggleShortcuts(cx) {
     this.shortcuts = !this.shortcuts;
+    if (this.shortcuts) {
+      this.shortcutsRows = this.shortcutRows();
+      this.shortcutsFind.set_value("");
+      this.shortcutsBack = this.handle.is_focused();
+      if (this.shortcutsBack) this.shortcutsFind.focus();
+    } else if (this.shortcutsBack) {
+      this.shortcutsBack = false;
+      this.handle.focus();
+    }
     cx.notify();
   }
 
   shortcutsModal(t) {
-    return div().id("shortcuts-backdrop").absolute().inset_0().flex().items_center().justify_center().bg("#0000002e")
+    const rows = filterShortcuts(this.shortcutsRows ?? this.shortcutRows(), this.shortcutsFind.value());
+    return h_flex().id("shortcuts-back").absolute().inset_0().p(16).items_center().justify_center().bg("#0000002e")
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.toggleShortcuts(cx); })
       .child(v_flex().id("shortcuts").w(440).max_h_full().p(14).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover).overflow_hidden()
-        .on_mouse_down("left", stop)
-        .child(div().pb(8).text_size(13).font_semibold().child("Shortcuts"))
-        .children(this.shortcutRows().map(([key, label], n) => h_flex().id(`shortcut-${n}`).h(26).gap(12).items_center()
-          .child(div().flex_1().text_size(12.5).child(label))
-          .child(div().px(6).py(1).rounded(4).bg(t.selected).font_family(MONO).text_size(11.5).child(kbd(key))))));
+        .on_mouse_down("left", stop).on_scroll_wheel((_e, cx) => cx.stop_propagation())
+        .child(div().flex_none().pb(8).text_size(13).font_semibold().child("Shortcuts"))
+        .child(Input.new(this.shortcutsFind).flex_none().h(28).mb(6).text_size(12.5).text_color(t.foreground))
+        .child(v_flex().id("shortcuts-list").min_h(0).max_h(SHORTCUTS_MAX_H).gap(2).overflow_y_scrollbar()
+          .when(!rows.length, (el) => el.child(div().py(6).text_size(12.5).text_color(t.dim).child("No shortcut matches")))
+          .children(rows.map(([key, label], n) => h_flex().id(`shortcut-${n}`).h(26).flex_none().gap(12).items_center()
+            .child(div().flex_1().text_size(12.5).child(label))
+            .child(div().px(6).py(1).rounded(4).bg(t.selected).font_family(MONO).text_size(11.5).child(kbd(key)))))));
   }
 
   button(t, id, label, action, primary = false, enabled = true) {

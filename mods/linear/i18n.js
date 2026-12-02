@@ -109,7 +109,7 @@ const en = {
   cycleSet: (id, c) => `${id}: ${c}`, dueSet: (id, d) => `${id}: due ${d}`,
   editIssue: "Edit  e", editHint: "Markdown · saved when you leave the field (Esc, ⌘↵ or a click elsewhere)",
   titleEmpty: "The title is empty", issueSaved: (id) => `${id} updated`, preview: "PREVIEW",
-  shortcuts: "Shortcuts", shortcutsHint: "Shortcuts ⌃⇧H",
+  shortcuts: "Shortcuts", shortcutsHint: "Shortcuts ⌃⇧H", shortcutsFind: "Search the shortcuts", shortcutsNone: "No shortcut matches",
   keysList: [["/", "Search titles (project, view)"], ["↑ ↓", "Move"], ["← →", "Fold / unfold sub-issues"], ["Enter", "Open"], ["n", "New issue"],
     ["⌃L", "Layout"], ["⇧O", "Project overview"], ["⌃O", "Open in Linear"], ["⌃Y", "Copy the URL"], ["⌘R", "Refresh"], ["Esc ⌫", "Home"]],
   keysBoard: [["/", "Search titles (project, view)"], ["↑ ↓", "Cards"], ["← →", "Columns"], ["Enter click", "Open"], ["n", "New issue"],

@@ -28,7 +28,7 @@ Sentry issues in a Herdr window: your issues or your teams', with their stack tr
 | `cmd-shift-s` | `cmd-shift-s`, or `ctrl-alt-s` | open the window |
 | `cmd-r` | `cmd-r`, or `ctrl-r` | refresh, in the window |
 
-From `keys/sentry.json` and `keys/sentry.linux.json`. The other keys are in the shortcuts window: `ctrl-shift-h`, or **Shortcuts** at the bottom right.
+From `keys/sentry.json` and `keys/sentry.linux.json`. The other keys are in the shortcuts window: `ctrl-shift-h`, or **Shortcuts** at the bottom right. Type to search it, by name or by key (`cmd r` finds ⌘R).
 
 ## Config
 

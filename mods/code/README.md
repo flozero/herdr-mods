@@ -63,7 +63,7 @@ From `keys/code.json` and `keys/code.linux.json`. An install that had `cmd-e` on
 | `ctrl-alt-m` | show or hide the MR comments in the code (`ctrl-k` on one replies) |
 | `ctrl-alt-r`, `ctrl-alt-f` | resolve or reopen, hide or show the MR thread under the cursor (resolved ones start hidden) |
 | `ctrl-alt-right`, `ctrl-alt-left` | next, previous tab |
-| `ctrl-shift-h` | show the shortcuts |
+| `ctrl-shift-h` | show the shortcuts; type to search them, by name or by key (`ctrl p` finds ⌃P) |
 
 `keys` in the config changes them.
 
