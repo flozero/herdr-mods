@@ -31,7 +31,7 @@ Select lines and comment them; send the comments to the agent working in the rep
 | `cmd-e` | `cmd-e`, or `ctrl-alt-c` | the editor in a pane at the right of the focused one (the one already in the tab, if there is one) |
 | `cmd-shift-e` | `cmd-shift-e`, or `ctrl-alt-shift-c` | the editor in a tab (the repository's, if it is open) |
 
-From `keys/code.json` and `keys/code.linux.json`. An install that had `cmd-e` on the tab and `cmd-shift-e` on Excalidraw is moved over, unless you changed those keys. In the editor:
+From `keys/code.json` and `keys/code.linux.json`. On Linux, Herdr's keys that the editor needs go to the editor while it has the keyboard (`mod:code`): `ctrl-shift-z` (zoom the pane), `ctrl-shift-k` (picker), `alt-up`, `alt-down` (agents), `ctrl--`, `ctrl-=`, `ctrl-+` (app zoom), `ctrl-alt-s` (Sentry). An install that had `cmd-e` on the tab and `cmd-shift-e` on Excalidraw is moved over, unless you changed those keys. In the editor:
 
 | Key | |
 | --- | --- |
@@ -48,10 +48,11 @@ From `keys/code.json` and `keys/code.linux.json`. An install that had `cmd-e` on
 | `ctrl-w`, middle click on a tab | close the tab (a tab with unsaved changes asks for a second one) |
 | `ctrl-z`, `cmd-z` | undo (the mod keeps the history of the real file, in the plain editor, the stacked diff and the split) |
 | `ctrl-shift-z`, `cmd-shift-z`, `ctrl-y` | redo |
-| `ctrl-d` | delete the line (every line the selection touches) |
+| `ctrl-d` | select the word under the cursor, then add its next occurrence as one more cursor, as in VS Code (type to change them all) |
+| `ctrl-shift-k` | delete the line (every line the selection touches) |
 | `ctrl-x` | with nothing selected, cut the line (to the clipboard); with a selection it cuts that, as usual |
 | `ctrl-c`, `ctrl-v` | copy the selection, paste (as `cmd-c`, `cmd-v` on macOS) |
-| `alt-up`, `alt-down` | move the line, or the selected lines, up or down |
+| `alt-up`, `alt-down`, or `ctrl-up`, `ctrl-down` | move the line, or the selected lines, up or down |
 | `ctrl-shift-d` | duplicate the line, or the selected lines, below |
 | `f12`, `cmd-click` | go to definition |
 | `shift-f12`, right click, `ctrl-click` (macOS), `ctrl-cmd-click` (ctrl + Super + click on Linux, where Super alone moves the window on Omarchy and `ctrl-click` is go to definition) | show where it is used (click a line to go there, `Esc` closes) |
@@ -77,8 +78,8 @@ The line keys work in the editor only: with the keyboard in another field (the f
 | --- | --- | --- |
 | `agent` | `["claude"]` | the agent the review starts when none works in the repository |
 | `agentName` | `"Claude"` | the name shown on messages |
-| `keys` | `{}` | `{ "<id>": "<key>" }`, the ids above (`files`, `search`, `find`, `sidebar`, `changes`, `preview`, `comment`, `send`, `publish`, `save`, `close`, `definition`, `references`, `back`, `forward`, `nextTab`, `previousTab`, `deleteLine`, `cutLine`, `moveLineUp`, `moveLineDown`, `duplicateLine`, `undo`, `redo`, `splitDiff`, `fold`, `shortcuts`) |
-| `servers` | `{}` | language server commands, over the built-in ones, by name: `python`, `rust`, `go`, `opentofu`, `typescript`, `vue`, `bash`, `dockerfile`, `compose`, `postgres` |
+| `keys` | `{}` | `{ "<id>": "<key>" }`, the ids above (`files`, `search`, `find`, `sidebar`, `changes`, `preview`, `comment`, `send`, `publish`, `save`, `close`, `definition`, `references`, `back`, `forward`, `nextTab`, `previousTab`, `selectNext`, `deleteLine`, `cutLine`, `moveLineUp`, `moveLineDown`, `duplicateLine`, `undo`, `redo`, `splitDiff`, `fold`, `shortcuts`) |
+| `servers` | `{}` | language server commands, over the built-in ones, by name: `python`, `rust`, `go`, `opentofu`, `typescript`, `vue`, `bash`, `dockerfile`, `compose`, `postgres`, `toml` |
 | `fixOnSave` | built in | after each save: `ruff check --fix` then `ruff format` on Python (the repository's `venv`/`.venv` ruff, else the one on the `PATH`), `eslint --fix` on Vue, JavaScript and TypeScript (the closest `node_modules/.bin/eslint`); the file reloads with the fixes, the first problem left shows in the footer. `false` turns it off, `{ "<extension>": false }` for one type, `{ "<extension>": [["cmd", "arg", "{file}"]] }` runs your commands instead, from the repository |
 
 ## Requirements
@@ -88,8 +89,10 @@ The line keys work in the editor only: with the keyboard in another field (the f
 - Language servers are downloaded on first use into `~/.cache/herdr-code/servers`.
 - Docker: `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` and `Containerfile` get completion, hover and diagnostics from `docker-langserver`; Compose files (`compose.y[a]ml`, `docker-compose*.y[a]ml`, `compose.override.yml`, …) from `docker-compose-langserver`, which needs Node 22 or later. The Compose server completes with snippets; the editor has none, so a snippet is inserted as text (its placeholders stay, to be typed over) and indented to the line it lands on. They are installed with the other npm servers the first time such a file opens; a `servers` entry (`dockerfile`, `compose`) runs your own instead.
 - SQL: `.sql` files go to [postgres-language-server](https://github.com/supabase-community/postgres-language-server) (Supabase's community project, built on PostgreSQL's own parser), so it is PostgreSQL only. With nothing configured you get syntax errors. For completion of tables, columns and functions (aliases included), hover and errors on names that don't exist, it needs a database: put a `postgres-language-server.jsonc` at the root of the repository (`npx @postgres-language-server/cli init` writes one) and set its `db` (`host`, `port`, `username`, `password`, `database`). Without that file it connects to nothing. The server's migration lints (lock timeouts, several `ALTER TABLE`) are off unless that file turns them on (`"linter": { "enabled": true }`): they warn on every statement of a generated migration. The mod gives it `postgres/postgres-language-server.jsonc` when the repository has none; a file of yours replaces it.
+- Rust: `.rs` files go to `rust-analyzer` (the one of the repository's toolchain, added with `rustup component add rust-analyzer rust-src` on first use), on the closest `Cargo.toml`. Its semantic colours go over the grammar's: types, functions and macros, enum variants and constants, `self`, attributes (needs the fork's `refresh_semantic_tokens`).
+- TOML: `.toml` files go to [Tombi](https://tombi-toml.github.io/tombi/) (completion, hover, errors, and the schemas of `Cargo.toml`, `pyproject.toml` and the other known files), installed with the npm servers.
 - Shell: `.sh`, `.bash`, `.zsh` and any script with a shebang go to `bash-language-server` (completion, hover, definition). Its errors and warnings (`$var` without quotes, a variable never set, …) come from [ShellCheck](https://www.shellcheck.net): the one on your `PATH`, else release 0.11.0, downloaded on first use into `~/.cache/herdr-code/servers/bin` and checked against a pinned checksum. Without ShellCheck you get completion and no errors; a `servers.bash` entry runs your own server instead.
-- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON, and a `.patch`, `.diff` or `.rej` gets its added, deleted and `@@` lines on green, red and blue. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
+- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON, `.toml`, `Cargo.lock`, `uv.lock`, `poetry.lock` and `Pipfile` as TOML (tables, keys, values), and a `.patch`, `.diff` or `.rej` gets its added, deleted and `@@` lines on green, red and blue. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
 
 ## Security
 

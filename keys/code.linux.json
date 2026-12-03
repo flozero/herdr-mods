@@ -8,5 +8,15 @@
   "terminal": {
     "cmd-shift-e": "mod.open:code-open",
     "ctrl-alt-shift-c": "mod.open:code-open"
+  },
+  "mod:code": {
+    "ctrl-shift-z": "terminal",
+    "ctrl-shift-k": "terminal",
+    "alt-up": "terminal",
+    "alt-down": "terminal",
+    "ctrl--": "terminal",
+    "ctrl-=": "terminal",
+    "ctrl-+": "terminal",
+    "ctrl-alt-s": "terminal"
   }
 }

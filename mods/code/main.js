@@ -82,12 +82,13 @@ const ACTIONS = [
   { id: "save", key: "ctrl-s", label: "Save", run: (view) => view.save() },
   { id: "close", key: "ctrl-w", label: "Close the tab", run: (view) => view.current && view.closeTab(view.current.path) },
   // Line edits, in the editor only. They answer false when the key is not theirs (the keyboard is in another field, or a cut has a selection).
-  { id: "deleteLine", key: "ctrl-d", label: "Delete the line", run: (view, cx) => view.editLines(deleteLines, cx) },
+  { id: "selectNext", key: "ctrl-d", label: "Select the word, then its next occurrence (one more cursor)", run: (view) => view.selectNextOccurrence() },
+  { id: "deleteLine", key: "ctrl-shift-k", label: "Delete the line", run: (view, cx) => view.editLines(deleteLines, cx) },
   { id: "cutLine", key: "ctrl-x", aliases: ["cmd-x"], label: "Cut the selection, or the line when nothing is selected", run: (view, cx) => view.editLines(cutLines, cx) !== false || view.clipboard("cut", cx) },
   { id: "copy", key: "ctrl-c", label: "Copy the selection", run: (view, cx) => view.clipboard("copy", cx) },
   { id: "paste", key: "ctrl-v", label: "Paste", run: (view, cx) => view.clipboard("paste", cx) },
-  { id: "moveLineUp", key: "alt-up", label: "Move the line up", run: (view, cx) => view.editLines(moveLines(-1), cx) },
-  { id: "moveLineDown", key: "alt-down", label: "Move the line down", run: (view, cx) => view.editLines(moveLines(1), cx) },
+  { id: "moveLineUp", key: "alt-up", aliases: ["ctrl-up"], label: "Move the line up", run: (view, cx) => view.editLines(moveLines(-1), cx) },
+  { id: "moveLineDown", key: "alt-down", aliases: ["ctrl-down"], label: "Move the line down", run: (view, cx) => view.editLines(moveLines(1), cx) },
   { id: "duplicateLine", key: "ctrl-shift-d", label: "Duplicate the line", run: (view, cx) => view.editLines(duplicateLines, cx) },
   { id: "definition", key: "f12", label: "Go to definition", run: (view) => view.goToDefinition() },
   { id: "find", key: "cmd-f", aliases: ["ctrl-f"], label: "Find in the file", run: (view) => view.startFind() },
@@ -215,6 +216,7 @@ const SERVERS = {
   dockerfile: npmServer("dockerfile-language-server-nodejs", "docker-langserver", "--stdio"),
   compose: npmServer("@microsoft/compose-language-service", "docker-compose-langserver", "--stdio"),
   postgres: { ...npmServer("@postgres-language-server/cli", "postgres-language-server", "lsp-proxy"), prepare: postgresConfig },
+  toml: npmServer("tombi", "tombi", "lsp"),
 };
 
 // What `npm install` fetches: the servers' packages, and the Vue plugin that vtsls loads (typescriptSettings), which has no server of its own.
@@ -254,6 +256,7 @@ const LANGUAGES = {
   tofu: { servers: ["opentofu"], id: "opentofu" },
   tfvars: { servers: ["opentofu"], id: "opentofu-vars" },
   sql: { servers: ["postgres"], id: "sql" },
+  toml: { servers: ["toml"], id: "toml" },
   ts: TYPESCRIPT("typescript"),
   mts: TYPESCRIPT("typescript"),
   cts: TYPESCRIPT("typescript"),
@@ -263,6 +266,18 @@ const LANGUAGES = {
   cjs: TYPESCRIPT("javascript"),
   jsx: TYPESCRIPT("javascriptreact"),
   vue: { servers: ["typescript", "vue"], id: "vue", syntax: "html" },
+};
+
+// rust-analyzer's (and the standard) semantic token types, as the editor's highlight names. "" keeps the grammar's colour.
+const SEMANTIC_NAMES = {
+  type: "type", class: "type", struct: "type", enum: "type", interface: "type", typeAlias: "type", union: "type",
+  typeParameter: "type", builtinType: "type", selfTypeKeyword: "type",
+  function: "function", method: "function", macro: "function", macroBang: "function",
+  property: "property", enumMember: "constant", const: "constant", static: "constant", constParameter: "constant",
+  selfKeyword: "variable.language", keyword: "keyword", lifetime: "keyword", label: "keyword",
+  attribute: "attribute", builtinAttribute: "attribute", derive: "attribute", decorator: "attribute",
+  string: "string", character: "string", escapeSequence: "string.escape", formatSpecifier: "string.escape",
+  number: "number", boolean: "boolean", comment: "comment",
 };
 
 const lookup = (settings, section) => (section ? section.split(".").reduce((value, key) => value?.[key], settings) : settings) ?? null;
@@ -1259,12 +1274,15 @@ export default class Code extends View {
       this.applyDiffLsp(document);
     } else if (document.diff.state.value() !== value) {
       const range = this.realRange(document);
+      // Moving the caret closes the completion menu: a line just typed on gets its old version above it, so reopen it.
+      const completing = document.diff.state.completion_open?.() === true;
       document.diff.value = value;
       document.diff.deleted = out.filter(isVirtual);
       document.diff.syncing = true;
       if (patchValue(document.diff.state, value)) document.diff.labelKey = document.diff.highlightKey = undefined;
       document.diff.syncing = false;
       this.selectReal(document, range);
+      if (completing) document.diff.state.show_completions();
     }
     document.diff.kinds = kinds;
     document.diff.notes = notes;
@@ -1420,17 +1438,31 @@ export default class Code extends View {
       start: { ...range.start, line: this.diffLineOf(document, range.start.line) },
       end: { ...range.end, line: this.diffLineOf(document, range.end.line) },
     };
+    const editToDiff = (edit) => edit && (edit.range
+      ? { ...edit, range: toDiff(edit.range) }
+      : { ...edit, insert: toDiff(edit.insert), replace: toDiff(edit.replace) });
     const back = {
+      // The server's ranges are lines of the file; the diff has the deleted lines between them.
+      completion: (answer) => answer && {
+        ...answer,
+        items: (answer.items ?? []).map((item) => (item.textEdit ? { ...item, textEdit: editToDiff(item.textEdit) } : item)),
+      },
       hover: (answer) => (answer?.range ? { ...answer, range: toDiff(answer.range) } : answer),
       definition: (answer) => (Array.isArray(answer)
         ? answer.map((link) => (link?.originSelectionRange ? { ...link, originSelectionRange: toDiff(link.originSelectionRange) } : link))
         : answer),
     };
-    const options = { ...document.lspOptions };
+    const { semantic_tokens: _tokens, semantic_legend: _legend, ...options } = document.lspOptions;
     for (const kind of ["completion", "hover", "definition"]) {
       const handler = document.lspOptions[kind];
       const map = back[kind] ?? ((answer) => answer);
-      if (handler) options[kind] = async (request, cx) => map(await handler(real(request), cx));
+      if (handler) {
+        options[kind] = async (request, cx) => {
+          // The file catches up with the diff after DIFF_SYNC_DELAY: bring the last keystrokes over before asking.
+          this.flushDiffSync(document);
+          return map(await handler(real(request), cx));
+        };
+      }
     }
     try {
       document.diff.state.lsp({ ...options, hover_trigger: "selection" });
@@ -2709,8 +2741,17 @@ export default class Code extends View {
     });
   }
 
+  refreshSemanticTokens(name) {
+    for (const document of this.documents.values()) {
+      if (document.language?.servers.includes(name)) document.state.refresh_semantic_tokens?.();
+    }
+  }
+
+  // Right away once the servers are attached: a request sent just after (completion, hover) must reach the server after
+  // the change it depends on, or the server computes on the old text and cancels it when the change arrives.
   notifyServers(document, method, params) {
-    document.servers.then((servers) => servers.forEach((server) => server.client.notify(method, params)));
+    if (document.attached) document.attached.forEach((server) => server.client.notify(method, params));
+    else document.servers.then((servers) => servers.forEach((server) => server.client.notify(method, params)));
   }
 
   async attach(document) {
@@ -2722,6 +2763,7 @@ export default class Code extends View {
         textDocument: { uri: document.uri, languageId: document.language.id, version: document.version, text: document.state.value() },
       });
     }
+    document.attached = servers;
     const at = (request) => {
       this.flushChange(document);
       return { textDocument: { uri: document.uri }, position: request.position };
@@ -2762,6 +2804,15 @@ export default class Code extends View {
         : undefined,
       show_document: (params) => this.open(uriPath(params.uri), params.selection),
     };
+    // Semantic colours (types, macros, methods, self…) over the grammar's, from the fork's refresh_semantic_tokens on.
+    const semantic = servers.find((server) => server.capabilities.semanticTokensProvider?.full);
+    if (semantic && typeof document.state.refresh_semantic_tokens === "function") {
+      options.semantic_legend = (semantic.capabilities.semanticTokensProvider.legend?.tokenTypes ?? []).map((type) => SEMANTIC_NAMES[type] ?? "");
+      options.semantic_tokens = () => {
+        this.flushChange(document);
+        return semantic.client.request("textDocument/semanticTokens/full", { textDocument: { uri: document.uri } });
+      };
+    }
     document.lspOptions = options;
     this.applyDiffLsp(document);
     try {
@@ -2876,6 +2927,7 @@ export default class Code extends View {
       });
       client.on("textDocument/publishDiagnostics", ({ uri, diagnostics }) => this.showDiagnostics(name, uri, diagnostics));
       client.on("$/closed", () => this.setStatus(name, "stopped"));
+      client.on("workspace/semanticTokens/refresh", () => this.refreshSemanticTokens(name));
       await spec.connected?.(this, client);
       const capabilities = await client.initialize(this.root, (section) => lookup(settings, section), prepared.options ?? settings);
       client.notify("workspace/didChangeConfiguration", { settings });
@@ -3041,6 +3093,14 @@ export default class Code extends View {
     state.set_selected_range({ start: edit.from, end: edit.to });
     state.replace(edit.text);
     state.set_selected_range({ start: edit.start, end: edit.end });
+    return true;
+  }
+
+  // Ctrl-D as in VS Code (the fork's select_next_occurrence; on a stock Herdr the key goes to the editor).
+  selectNextOccurrence() {
+    const { document, state } = this.typing ?? {};
+    if (!document || this.documents.get(document.path) !== document || typeof state.select_next_occurrence !== "function") return false;
+    state.select_next_occurrence();
     return true;
   }
 

@@ -91,7 +91,7 @@ export class LspClient {
       workspaceFolders: [{ uri: fileUri(root), name: root.split("/").pop() }],
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
-        workspace: { configuration: true, workspaceFolders: true, workspaceEdit: { documentChanges: true } },
+        workspace: { configuration: true, workspaceFolders: true, workspaceEdit: { documentChanges: true }, semanticTokens: { refreshSupport: true } },
         textDocument: {
           synchronization: { didSave: true },
           completion: {
@@ -102,6 +102,12 @@ export class LspClient {
           definition: { linkSupport: true },
           rename: { prepareSupport: false },
           publishDiagnostics: {},
+          semanticTokens: {
+            requests: { full: true },
+            tokenTypes: ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"],
+            tokenModifiers: [],
+            formats: ["relative"],
+          },
         },
       },
     });
@@ -187,6 +193,10 @@ export class LspClient {
     const reply = (result) => this.send({ jsonrpc: "2.0", id, result });
     if (method === "workspace/configuration") return reply((params?.items ?? []).map((item) => this.settings(item.section) ?? null));
     if (method === "workspace/workspaceFolders") return reply(null);
+    if (method === "workspace/semanticTokens/refresh") {
+      this.listeners.get(method)?.(params);
+      return reply(null);
+    }
     if (method === "workspace/applyEdit") return reply({ applied: false });
     if (["client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create", "window/showMessageRequest"].includes(method)) return reply(null);
     this.send({ jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `${method} is not supported` } });
