@@ -462,6 +462,13 @@ const shiftedPosition = (position, edits) => {
   return { line: position.line, character: position.character + delta };
 };
 
+// Where an offset lands once edits before it change the text.
+const shiftedOffset = (text, offset, edits) => edits.reduce((at, edit) => {
+  const start = offsetOf(text, edit.range.start);
+  const end = offsetOf(text, edit.range.end);
+  return end <= offset ? at + (edit.newText ?? "").length - (end - start) : at;
+}, offset);
+
 const applyTextEdits = (text, edits) => {
   const ranges = edits.map((edit) => ({ start: offsetOf(text, edit.range.start), end: offsetOf(text, edit.range.end), newText: edit.newText ?? "" }))
     .sort((a, b) => b.start - a.start || b.end - a.end);
@@ -1505,22 +1512,35 @@ export default class Code extends View {
       // The server's ranges are lines of the file; the diff has the deleted lines between them.
       completion: (answer) => answer && {
         ...answer,
-        items: (answer.items ?? []).map((item) => (item.textEdit ? { ...item, textEdit: editToDiff(item.textEdit) } : item)),
+        items: (answer.items ?? []).map((item) => ({
+          ...item,
+          ...(item.textEdit ? { textEdit: editToDiff(item.textEdit) } : {}),
+          ...(item.additionalTextEdits ? { additionalTextEdits: item.additionalTextEdits.map(editToDiff) } : {}),
+        })),
       },
+      resolve_completion: (answer) => (answer?.additionalTextEdits ? { ...answer, additionalTextEdits: answer.additionalTextEdits.map(editToDiff) } : answer),
       hover: (answer) => (answer?.range ? { ...answer, range: toDiff(answer.range) } : answer),
       definition: (answer) => (Array.isArray(answer)
         ? answer.map((link) => (link?.originSelectionRange ? { ...link, originSelectionRange: toDiff(link.originSelectionRange) } : link))
         : answer),
     };
     const { semantic_tokens: _tokens, semantic_legend: _legend, ...options } = document.lspOptions;
-    for (const kind of ["completion", "hover", "definition"]) {
+    if (document.lspOptions.code_actions) {
+      // Asked on the diff's lines, answered with edits of the file, which the diff then shows.
+      options.code_actions = (request, cx) => {
+        this.flushDiffSync(document);
+        const line = (position) => ({ ...position, line: this.realLineOf(document, position.line) });
+        return document.lspOptions.code_actions({ ...request, range: { start: line(request.range.start), end: line(request.range.end) } }, cx);
+      };
+    }
+    for (const kind of ["completion", "hover", "definition", "resolve_completion"]) {
       const handler = document.lspOptions[kind];
       const map = back[kind] ?? ((answer) => answer);
       if (handler) {
         options[kind] = async (request, cx) => {
           // The file catches up with the diff after DIFF_SYNC_DELAY: bring the last keystrokes over before asking.
           this.flushDiffSync(document);
-          return map(await handler(real(request), cx));
+          return map(await handler(kind === "resolve_completion" ? request : real(request), cx));
         };
       }
     }
@@ -2319,9 +2339,7 @@ export default class Code extends View {
       if (this.current) {
         this.reveal(this.current);
         this.focusActive(this.current);
-      } else if (this.sidebarShown && this.mode === "files") this.finder.focus();
-      // The keyboard stays in the view (its keys, ctrl-p) instead of leaving with the last editor.
-      else this.handle.focus();
+      } else this.focusFallback();
     }
     if (this.typing?.document === document) this.typing = null;
     if (this.inField === document.state || this.inField === document.diff?.state) this.inField = null;
@@ -2619,6 +2637,48 @@ export default class Code extends View {
     if (symbol) this.useSymbol(symbol);
   }
 
+  async performCodeAction(server, action) {
+    if (!server) return;
+    try {
+      let picked = { ...action, data: action.data?.data };
+      if (!picked.edit && server.capabilities.codeActionProvider?.resolveProvider) {
+        picked = (await server.client.request("codeAction/resolve", picked)) ?? picked;
+      }
+      if (picked.edit) await this.applyWorkspaceEdit(picked.edit);
+      if (picked.command) await server.client.request("workspace/executeCommand", { command: picked.command.command, arguments: picked.command.arguments });
+      this.message = picked.title;
+    } catch (error) {
+      this.message = `${action.title}: ${error?.message ?? error}`;
+    }
+    this.redraw();
+  }
+
+  // A server's edit over files: an open file changes in its editor (saved if it had no other change), another one on disk.
+  async applyWorkspaceEdit(edit) {
+    let count = 0;
+    for (const [path, edits] of workspaceEdits(edit)) {
+      const open = this.documents.get(path);
+      if (open) this.flushDiffSync(open);
+      const before = open ? open.state.value() : await readTextFile(path).catch(() => null);
+      if (before === null) continue;
+      const text = applyTextEdits(before, edits);
+      count += edits.length;
+      if (text === before) continue;
+      if (open) {
+        const wasDirty = open.dirty;
+        const range = this.realRange(open);
+        const at = shiftedOffset(before, range.start, edits);
+        patchValue(open.state, text);
+        if (open.diff) this.buildDiff(open);
+        this.selectReal(open, { start: at, end: at });
+        if (!wasDirty) await this.saveDocument(open);
+      } else {
+        await writeTextFile(path, text, before);
+      }
+    }
+    return count;
+  }
+
   async renameSymbol() {
     const symbol = this.symbol.current;
     const newName = this.renameInput.value().trim();
@@ -2881,7 +2941,8 @@ export default class Code extends View {
           const answers = await Promise.all(completers.map((server) => server.client
             .request("textDocument/completion", { ...at(request), context: contextFor(request.context, server) })
             .catch(() => null)));
-          const items = answers.flatMap(completionItems);
+          // Each item keeps its server, for completionItem/resolve.
+          const items = answers.flatMap((answer, server) => completionItems(answer).map((item) => ({ ...item, data: { herdrServer: server, data: item.data } })));
           const snippets = items.some((item) => item.insertTextFormat === 2);
           const line = snippets ? document.state.value().split("\n")[request.position.line] ?? "" : "";
           const indent = /^[ \t]*/.exec(line)[0];
@@ -2896,7 +2957,32 @@ export default class Code extends View {
         ? (request, cx) => (usesChord(this.pointerModifiers) ? null : definitionAnswer(request, cx))
         : undefined,
       show_document: (params) => this.open(uriPath(params.uri), params.selection),
+      // The fork applies the resolved item's additionalTextEdits (the `use` it needs) and asks with ctrl-. for code actions.
+      resolve_completion: async (item) => {
+        const server = completers[item?.data?.herdrServer];
+        if (!server?.capabilities.completionProvider?.resolveProvider) return null;
+        this.flushChange(document);
+        return server.client.request("completionItem/resolve", { ...item, data: item.data.data }).catch(() => null);
+      },
     };
+    const actors = able("codeActionProvider");
+    if (actors.length) {
+      options.code_actions = async ({ range }) => {
+        this.flushChange(document);
+        const touches = (diagnostic) => diagnostic.range.start.line <= range.end.line && diagnostic.range.end.line >= range.start.line;
+        const answers = await Promise.all(actors.map((server, index) => server.client.request("textDocument/codeAction", {
+          textDocument: { uri: document.uri },
+          range,
+          context: { diagnostics: (document.diagnosticsBy.get(server.name) ?? []).filter(touches), triggerKind: 1 },
+        }).then((actions) => (actions ?? [])
+          // Bare commands have no title of an edit to show; the menu lists code actions only.
+          .filter((action) => typeof action?.command !== "string")
+          .map((action) => ({ ...action, data: { herdrServer: index, data: action.data } })))
+          .catch(() => [])));
+        return answers.flat();
+      };
+      options.perform_code_action = (action) => this.performCodeAction(actors[action?.data?.herdrServer], action);
+    }
     // Semantic colours (types, macros, methods, self…) over the grammar's, from the fork's refresh_semantic_tokens on.
     const semantic = servers.find((server) => server.capabilities.semanticTokensProvider?.full);
     if (semantic && typeof document.state.refresh_semantic_tokens === "function") {
@@ -3021,6 +3107,7 @@ export default class Code extends View {
       client.on("textDocument/publishDiagnostics", ({ uri, diagnostics }) => this.showDiagnostics(name, uri, diagnostics));
       client.on("$/closed", () => this.setStatus(name, "stopped"));
       client.on("workspace/semanticTokens/refresh", () => this.refreshSemanticTokens(name));
+      client.on("workspace/applyEdit", (params) => this.applyWorkspaceEdit(params.edit));
       await spec.connected?.(this, client);
       const capabilities = await client.initialize(this.root, (section) => lookup(settings, section), prepared.options ?? settings);
       client.notify("workspace/didChangeConfiguration", { settings });
@@ -3195,10 +3282,20 @@ export default class Code extends View {
     const pane = focused()?.pane ?? null;
     const was = this.lastPane;
     this.lastPane = pane;
+    const ours = this.inField || this.handle.is_focused();
+    // The view itself having the keyboard (no file open) tells which pane is ours too.
+    if (ours && pane && panes().find((p) => p.pane === pane)?.mod === "code") this.myPane = pane;
     if (!this.myPane || pane !== this.myPane) return;
     // For a moment: whatever brought the pane here (cmd-e's overlay closing) may focus the window once more.
     if (was !== pane) this.focusUntil = Date.now() + 1500;
-    if (Date.now() < (this.focusUntil ?? 0) && !this.inField && !this.handle.is_focused()) this.lastField?.();
+    if (Date.now() < (this.focusUntil ?? 0) && !ours) (this.lastField ?? (() => this.focusFallback()))();
+  }
+
+  // With no field to go back to: the open file, else the finder in the files tab, else the view (its keys, ctrl-p).
+  focusFallback() {
+    if (this.current) this.focusActive(this.current);
+    else if (this.sidebarShown && this.mode === "files") this.finder.focus();
+    else this.handle.focus();
   }
 
   // The search key pressed again in its own field goes back to the code, the search staying open.
@@ -3210,7 +3307,7 @@ export default class Code extends View {
   }
 
   trackTyping(document, state) {
-    this.trackField(state, () => this.focusActive(this.current));
+    this.trackField(state, () => this.focusFallback());
     state.on("focus", () => { this.typing = { document, state }; });
     state.on("blur", () => { if (this.typing?.state === state) this.typing = null; });
   }

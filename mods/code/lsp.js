@@ -96,7 +96,13 @@ export class LspClient {
           synchronization: { didSave: true },
           completion: {
             contextSupport: true,
-            completionItem: { snippetSupport: false, documentationFormat: ["markdown", "plaintext"] },
+            // An import a completion needs comes on resolve, once the item is picked (rust-analyzer's flyimport needs this).
+            completionItem: { snippetSupport: false, documentationFormat: ["markdown", "plaintext"], resolveSupport: { properties: ["additionalTextEdits"] } },
+          },
+          codeAction: {
+            codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"] } },
+            resolveSupport: { properties: ["edit"] },
+            dataSupport: true,
           },
           hover: { contentFormat: ["markdown", "plaintext"] },
           definition: { linkSupport: true },
@@ -197,7 +203,12 @@ export class LspClient {
       this.listeners.get(method)?.(params);
       return reply(null);
     }
-    if (method === "workspace/applyEdit") return reply({ applied: false });
+    if (method === "workspace/applyEdit") {
+      const apply = this.listeners.get(method);
+      if (!apply) return reply({ applied: false });
+      Promise.resolve(apply(params)).then(() => reply({ applied: true }), (error) => reply({ applied: false, failureReason: String(error?.message ?? error) }));
+      return;
+    }
     if (["client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create", "window/showMessageRequest"].includes(method)) return reply(null);
     this.send({ jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `${method} is not supported` } });
   }
