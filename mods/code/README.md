@@ -6,7 +6,7 @@
 
 ## What it does
 
-Herdr's own editor in a tab, on the focused pane's repository: a file tree (drag its edge to resize it), a file finder, language servers (completion, hover, go to definition, diagnostics), and the branch's changes against its base. A changed file opens as its diff: the whole file with its line numbers and its deleted lines (`−`, on red) between the others, added lines on green. Edit it as any file; deleted lines can't be edited. `± diff` above the file turns that off outside the changes tab: changed files open plain there (kept across restarts). gitlab-review's Herdr editor (`e`) opens it on a merge request's worktree, in the changes view.
+Herdr's own editor in a tab, on the focused pane's repository: a file tree (drag its edge to resize it), a file finder, language servers (completion, hover, go to definition, diagnostics), and the branch's changes against its base. A changed file opens as its diff: the whole file with its line numbers and its deleted lines (`−`, on red) between the others, added lines on green. Edit it as any file; deleted lines can't be edited. Outside the changes tab, changed files open plain by default: `± diff` above the file shows their diff there too (kept across restarts). gitlab-review's Herdr editor (`e`) opens it on a merge request's worktree, in the changes view.
 
 Right click in the file tree: **New file**, **New folder**, **Rename / move** (type the new path, `⏎`), **Delete** (click it twice). A file with unsaved edits stops a move or a delete.
 

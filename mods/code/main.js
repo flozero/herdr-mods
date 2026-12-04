@@ -641,7 +641,7 @@ export default class Code extends View {
     this.threads = [];
     this.threadsShown = true;
     this.splitDiff = false;
-    this.diffColors = true;
+    this.diffColors = false;
     this.splitLeader = "right";
     this.foldToggled = new Set();
     this.review = null;
@@ -702,7 +702,7 @@ export default class Code extends View {
         const layout = JSON.parse((await readTextFile(`${CACHE_DIR()}/layout.json`).catch(() => null)) ?? "{}");
         const width = Number(layout.sideWidth);
         if (width >= SIDE_MIN && width <= SIDE_MAX) this.sideWidth = width;
-        if (layout.diffColors === false) this.diffColors = false;
+        if (layout.diffColors === true) this.diffColors = true;
       } catch {
         this.config = {};
       }
