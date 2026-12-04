@@ -9,7 +9,7 @@ import { filterShortcuts } from "./shortcuts.js";
 import { deleteLines, cutLines, moveLines, duplicateLines } from "./lines.js";
 import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
-import { lineDiff } from "./review/diff.js";
+import { lineDiff, suggestionFrom } from "./review/diff.js";
 import { findReview, publishReview, reviewThreads, replyThread, resolveThread } from "./review/forge.js";
 import { AgentSession, CHANGE_COLORS, COMMENT_COLOR, changeAt, changeHighlights, lineRange, reviewPrompt, where } from "./review/review.js";
 
@@ -634,6 +634,7 @@ export default class Code extends View {
     this.threads = [];
     this.threadsShown = true;
     this.splitDiff = false;
+    this.diffColors = true;
     this.splitLeader = "right";
     this.foldToggled = new Set();
     this.review = null;
@@ -691,8 +692,10 @@ export default class Code extends View {
     cx.spawn(async (cx) => {
       try {
         this.config = JSON.parse((await readTextFile(`${MOD_DIR()}/config.json`)) ?? "{}");
-        const width = Number(JSON.parse((await readTextFile(`${CACHE_DIR()}/layout.json`).catch(() => null)) ?? "{}").sideWidth);
+        const layout = JSON.parse((await readTextFile(`${CACHE_DIR()}/layout.json`).catch(() => null)) ?? "{}");
+        const width = Number(layout.sideWidth);
         if (width >= SIDE_MIN && width <= SIDE_MAX) this.sideWidth = width;
+        if (layout.diffColors === false) this.diffColors = false;
       } catch {
         this.config = {};
       }
@@ -728,7 +731,7 @@ export default class Code extends View {
   startGrep() {
     if (this.mode === "search" && this.sidebarShown && this.backToCode([this.grepInput, this.symbolInput, this.replaceInput])) return;
     this.sidebarShown = true;
-    this.mode = "search";
+    this.setMode("search");
     const document = this.current;
     if (this.searchTab === "symbol") {
       this.pickSymbolAtCursor();
@@ -957,7 +960,7 @@ export default class Code extends View {
   focusFinder() {
     if (this.backToCode([this.finder])) return;
     this.sidebarShown = true;
-    this.mode = "files";
+    this.setMode("files");
     this.finder.focus();
     this.redraw();
   }
@@ -969,7 +972,7 @@ export default class Code extends View {
 
   toggleChanges() {
     this.sidebarShown = true;
-    this.mode = this.mode === "changes" ? "files" : "changes";
+    this.setMode(this.mode === "changes" ? "files" : "changes");
     this.redraw();
   }
 
@@ -1189,9 +1192,8 @@ export default class Code extends View {
 
   buildDiff(document) {
     const file = document.gone ? null : this.changedFile(document.path);
-    if (!file) {
-      document.diff = null;
-      this.dropSplit(document);
+    if (!file || !this.showsDiffs()) {
+      this.dropDiff(document);
       return null;
     }
     const fileRows = this.diffRows(document, file);
@@ -1349,6 +1351,53 @@ export default class Code extends View {
     if (!document.split) return;
     document.split.state.release();
     document.split = null;
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    if (!this.diffColors) this.applyDiffMode();
+  }
+
+  // Outside the changes tab, a changed file can open plain: no diff colours, no deleted lines.
+  showsDiffs() {
+    return this.diffColors || this.mode === "changes";
+  }
+
+  toggleDiffColors() {
+    this.diffColors = !this.diffColors;
+    this.applyDiffMode();
+    this.message = this.diffColors ? "Changes shown in every tab" : "Changes shown in the changes tab only";
+    this.saveLayout();
+    this.redraw();
+  }
+
+  applyDiffMode() {
+    const shows = this.showsDiffs();
+    for (const document of this.documents.values()) {
+      if (Boolean(document.diff) === shows || document.gone) continue;
+      const focused = this.typing?.document === document;
+      this.flushDiffSync(document);
+      const range = this.realRange(document);
+      if (shows) this.buildDiff(document);
+      else this.dropDiff(document);
+      this.selectReal(document, range);
+      if (focused && document === this.current) this.focusActive(document);
+    }
+  }
+
+  dropDiff(document) {
+    if (document.diff) {
+      this.flushDiffSync(document);
+      if (this.typing?.state === document.diff.state) this.typing = null;
+      if (this.inField === document.diff.state) this.inField = null;
+      document.diff.state.release?.();
+      document.diff = null;
+    }
+    this.dropSplit(document);
+    if (document.changesKey !== undefined) {
+      document.changesKey = undefined;
+      document.state.set_highlights("changes", []);
+    }
   }
 
   toggleSplitDiff() {
@@ -1655,7 +1704,7 @@ export default class Code extends View {
     });
   }
 
-  startComment() {
+  async startComment() {
     const document = this.current;
     if (!document) return;
     const thread = this.noteUnderCursor(document);
@@ -1673,7 +1722,13 @@ export default class Code extends View {
     const start = positionOf(text, range.start).line + 1;
     let end = positionOf(text, range.end).line + 1;
     if (range.end > range.start && text[range.end - 1] === "\n" && end > start) end -= 1;
-    this.composer = { path: this.relative(document.path), start, end, code: text.split("\n").slice(start - 1, end).join("\n") };
+    const path = this.relative(document.path);
+    // Lines edited since the last commit: the comment goes on the committed lines and suggests the edit, which ⏎ takes back out of the file.
+    const committed = document.gone ? null : await exec("git", ["-C", this.root, "show", `HEAD:${path}`]);
+    const suggested = committed?.code === 0 ? suggestionFrom(committed.stdout.split("\n"), text.split("\n"), start, end) : null;
+    this.composer = suggested
+      ? { path, start: suggested.start, end: suggested.end, code: suggested.code, suggestion: suggested.suggestion, revert: { document, from: suggested.from, to: suggested.to, text } }
+      : { path, start, end, code: text.split("\n").slice(start - 1, end).join("\n") };
     this.commentInput.set_value("");
     this.commentInput.focus();
     this.redraw();
@@ -1688,8 +1743,10 @@ export default class Code extends View {
   addComment() {
     if (this.composer?.reply) return this.sendReply();
     const note = this.commentInput.value().trim();
-    if (!this.composer || !note) return;
-    const added = { id: `${Date.now()}-${this.comments.length}`, ...this.composer, note };
+    if (!this.composer || (!note && this.composer.suggestion === undefined)) return;
+    const { revert, ...composer } = this.composer;
+    if (revert && !this.takeBackSuggestion(revert)) return;
+    const added = { id: `${Date.now()}-${this.comments.length}`, ...composer, note };
     this.comments.push(added);
     this.saveComments({ add: [added] });
     this.composer = null;
@@ -1700,6 +1757,24 @@ export default class Code extends View {
       ? `Kept for ${this.agentName}, not posted on the MR: to reply to the thread, put the cursor on its comment lines, then ${this.hint("comment")}`
       : `${this.comments.length} comment${this.comments.length > 1 ? "s" : ""} ready · ${this.hint("send")} sends the review to ${this.agentName}`;
     this.redraw();
+  }
+
+  // The suggested lines go back to their committed text, and the file is saved, so it matches what the MR/PR shows.
+  takeBackSuggestion({ document, from, to, text }) {
+    if (this.documents.get(document.path) !== document) return true;
+    this.flushDiffSync(document);
+    if (document.state.value() !== text) {
+      this.message = "The file changed since the comment started: press the comment key again";
+      this.composer = null;
+      this.redraw();
+      return false;
+    }
+    const lines = text.split("\n");
+    lines.splice(from - 1, Math.max(0, to - from + 1), ...this.composer.code.split("\n"));
+    patchValue(document.state, lines.join("\n"));
+    if (document.diff) this.buildDiff(document);
+    this.saveDocument(document);
+    return true;
   }
 
   removeComment(id) {
@@ -2244,9 +2319,12 @@ export default class Code extends View {
       if (this.current) {
         this.reveal(this.current);
         this.focusActive(this.current);
-      }
+      } else if (this.sidebarShown && this.mode === "files") this.finder.focus();
+      // The keyboard stays in the view (its keys, ctrl-p) instead of leaving with the last editor.
+      else this.handle.focus();
     }
     if (this.typing?.document === document) this.typing = null;
+    if (this.inField === document.state || this.inField === document.diff?.state) this.inField = null;
     this.dropSplit(document);
     document.state.release();
     this.message = "";
@@ -2408,9 +2486,13 @@ export default class Code extends View {
   endResize() {
     if (!this.resizing) return;
     this.resizing = null;
+    this.saveLayout();
+  }
+
+  saveLayout() {
     this.cx.spawn(async () => {
       await exec("mkdir", ["-p", CACHE_DIR()]);
-      await writeTextFile(`${CACHE_DIR()}/layout.json`, JSON.stringify({ sideWidth: this.sideWidth }));
+      await writeTextFile(`${CACHE_DIR()}/layout.json`, JSON.stringify({ sideWidth: this.sideWidth, diffColors: this.diffColors }));
     });
   }
 
@@ -3310,7 +3392,7 @@ export default class Code extends View {
       .when(this.mode !== mode, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("left", stop)
       .on_click(() => {
-        this.mode = mode;
+        this.setMode(mode);
         if (mode === "graph" && !this.graph) this.loadGraph();
         this.redraw();
       })
@@ -3547,6 +3629,11 @@ export default class Code extends View {
           .when(this.splitDiff, (st) => st.bg(t.selected).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click(() => this.toggleSplitDiff())
           .child(this.splitDiff ? `◫ split ${this.hint("splitDiff")}` : `☰ stacked ${this.hint("splitDiff")}`)))
+        .when(this.mode !== "changes" && !document.gone && Boolean(this.changedFile(document.path)), (el) => el.child(div().id("toggle-diff").flex_none().px(5).rounded(4).cursor_pointer()
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .when(this.diffColors, (st) => st.bg(t.selected).text_color(t.foreground))
+          .on_mouse_down("left", stop).on_click(() => this.toggleDiffColors())
+          .child("± diff")))
         .when(isMarkdown(document.path), (el) => el.child(div().id("toggle-preview").flex_none().px(5).rounded(4).cursor_pointer()
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .when(document.preview, (st) => st.bg(t.selected).text_color(t.foreground))
@@ -3557,10 +3644,10 @@ export default class Code extends View {
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .when(Boolean(this.composer), (el) => el.child(h_flex().flex_none().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().font_family(MONO).text_size(11).text_color(COMMENT_COLOR)
-          .child(this.composer?.reply ? `reply to @${this.composer.reply.notes[0]?.author} · ${where(this.composer)}` : where(this.composer)))
+          .child(this.composer?.reply ? `reply to @${this.composer.reply.notes[0]?.author} · ${where(this.composer)}` : `${where(this.composer)}${this.composer?.suggestion !== undefined ? " · suggestion" : ""}`))
         .child(Input.new(this.commentInput).flex_1().h(28).text_size(12.5))
         .when(Boolean(this.composer?.error), (el) => el.child(div().flex_shrink_1().min_w(0).max_w(420).truncate().text_size(11).text_color(CHANGE_COLORS.deleted).child(`not posted: ${this.composer.error}`)))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(this.composer?.reply ? `⏎ post on ${this.review?.name ?? "the MR"} · Esc cancel` : "⏎ add · Esc cancel"))))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(this.composer?.reply ? `⏎ post on ${this.review?.name ?? "the MR"} · Esc cancel` : this.composer?.suggestion !== undefined ? "⏎ add (your edit leaves the file) · Esc cancel" : "⏎ add · Esc cancel"))))
       .when(Boolean(this.peek) && !this.diffVisible(document), (el) => el.child(this.peekPanel(t)))
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch()
         .child(div().flex().flex_col().flex_1().min_h(0).min_w(0)

@@ -122,6 +122,44 @@ export function lineDiff(before, after) {
   return rows;
 }
 
+// Lines start..end (1-based) of `after` hold edits against `before`: the `before` lines they replace (where a review comment
+// goes, in the committed file) and the `after` lines that replace them (the suggestion). Lines only added are anchored on
+// the line above them (below at the top of the file), which the suggestion repeats. Null when the lines hold no edit.
+export function suggestionFrom(before, after, start, end) {
+  const hunks = [];
+  let hunk = null;
+  for (const row of lineDiff(before, after)) {
+    if (row.kind === "ctx") {
+      hunk = null;
+      continue;
+    }
+    if (!hunk) {
+      hunk = { old: row.kind === "del" ? row.old : row.oldPos, new: row.kind === "add" ? row.new : row.newPos, dels: 0, adds: 0 };
+      hunks.push(hunk);
+    }
+    if (row.kind === "del") hunk.dels++;
+    else hunk.adds++;
+  }
+  const touched = hunks.filter((h) => (h.adds ? h.new <= end && h.new + h.adds - 1 >= start : h.new >= start && h.new - 1 <= end));
+  if (!touched.length) return null;
+  const first = touched[0];
+  const last = touched.at(-1);
+  let oldFrom = first.old;
+  let oldTo = last.old + last.dels - 1;
+  let newFrom = first.new;
+  let newTo = last.new + last.adds - 1;
+  if (oldTo < oldFrom) {
+    if (oldFrom > 1) {
+      oldFrom--;
+      newFrom--;
+    } else if (oldFrom <= before.length) {
+      oldTo++;
+      newTo++;
+    } else return null;
+  }
+  return { start: oldFrom, end: oldTo, code: before.slice(oldFrom - 1, oldTo).join("\n"), suggestion: after.slice(newFrom - 1, newTo).join("\n"), from: newFrom, to: newTo };
+}
+
 export function excerpt(rows, index, around = 4) {
   return rows.slice(Math.max(0, index - around), index + around + 1)
     .filter((r) => r.kind !== "hunk")

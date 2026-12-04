@@ -55,10 +55,22 @@ function anchorOf(comment, files) {
   return { file, start, end };
 }
 
-const quoted = (comment) => `**${where(comment)}**\n\`\`\`\n${comment.code}\n\`\`\`\n${comment.note}`;
+const quoted = (comment) => `**${where(comment)}**\n\`\`\`\n${comment.code}\n\`\`\`\n${comment.note}${comment.suggestion === undefined ? "" : `\n\nSuggested:\n\`\`\`\n${comment.suggestion}\n\`\`\``}`;
+
+// The forge's suggestion block, which its "Apply suggestion" button writes over the commented lines. GitLab counts
+// them up from the line the comment is on; GitHub replaces the comment's whole range.
+const suggestionBody = (comment, kind) => {
+  if (comment.suggestion === undefined) return comment.note;
+  const fence = kind === "gitlab" ? `\`\`\`suggestion:-${comment.end - comment.start}+0` : "```suggestion";
+  return `${comment.note ? `${comment.note}\n\n` : ""}${fence}\n${comment.suggestion}\n\`\`\``;
+};
 
 export async function publishReview(root, review, comments, files) {
-  const placed = comments.map((comment) => ({ comment, anchor: anchorOf(comment, files) }));
+  // A suggestion over several lines needs them all in the diff, or it would replace only the last one.
+  const placed = comments.map((comment) => {
+    const anchor = anchorOf(comment, files);
+    return { comment, anchor: anchor && comment.suggestion !== undefined && comment.start !== comment.end && !anchor.start ? null : anchor };
+  });
   const inline = placed.filter(({ anchor }) => anchor);
   const general = placed.filter(({ anchor }) => !anchor).map(({ comment }) => quoted(comment)).join("\n\n---\n\n");
   if (review.kind === "github") {
@@ -71,14 +83,14 @@ export async function publishReview(root, review, comments, files) {
         line: anchor.end.new,
         side: "RIGHT",
         ...(anchor.start ? { start_line: anchor.start.new, start_side: "RIGHT" } : {}),
-        body: comment.note,
+        body: suggestionBody(comment, "github"),
       })),
     };
     await withBody(body, (file) => run("gh", ["api", "--hostname", review.host, "-X", "POST", "--input", file, `repos/${review.path}/pulls/${review.number}/reviews`], root));
   } else {
     const drafts = `projects/:id/merge_requests/${review.number}/draft_notes`;
     const post = (body, path) => withBody(body, (file) => run("glab", ["api", "-X", "POST", "-H", "Content-Type: application/json", "--input", file, path], root));
-    for (const { comment, anchor } of inline) await post({ note: comment.note, position: position(review.refs, anchor.file, anchor.end, anchor.start) }, drafts);
+    for (const { comment, anchor } of inline) await post({ note: suggestionBody(comment, "gitlab"), position: position(review.refs, anchor.file, anchor.end, anchor.start) }, drafts);
     if (general) await post({ note: general }, drafts);
     await post({}, `${drafts}/bulk_publish`);
   }

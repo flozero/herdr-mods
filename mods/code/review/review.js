@@ -58,9 +58,11 @@ export function changeHighlights(rows) {
 
 export const where = (comment) => `${comment.path}:${comment.start === comment.end ? comment.start : `${comment.start}-${comment.end}`}`;
 
+const suggested = (comment) => (comment.suggestion === undefined ? "" : `\nReplace these lines with:\n\`\`\`\n${comment.suggestion}\n\`\`\``);
+
 export function reviewPrompt({ branch, base }, comments) {
   const head = `Review of my local changes on ${branch}${base ? ` (against ${base})` : ""}: ${comments.length} comment${comments.length > 1 ? "s" : ""}. Address each one, then tell me what you changed.`;
-  const parts = comments.map((comment, index) => `${index + 1}. ${where(comment)}\n\`\`\`\n${comment.code}\n\`\`\`\n${comment.note}`);
+  const parts = comments.map((comment, index) => `${index + 1}. ${where(comment)}\n\`\`\`\n${comment.code}\n\`\`\`\n${comment.note}${suggested(comment)}`);
   return [head, ...parts].join("\n\n");
 }
 
