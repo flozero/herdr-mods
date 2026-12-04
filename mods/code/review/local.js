@@ -133,9 +133,12 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
   const target = stacked && (await git(["rev-parse", "--verify", "--quiet", stacked])).code === 0 ? stacked : head.code === 0 ? head.stdout.trim() : "origin/main";
   if (branch !== "HEAD") await git(["fetch", "--quiet", "origin", branch]);
   const stamp = await worktreeStamp(exec, top);
-  const mb = await git(["merge-base", "HEAD", target]);
+  // A repository with no commit yet has no HEAD: everything is a change against the empty tree.
+  const born = (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
+  const tip = born ? "HEAD" : (await git(["hash-object", "-t", "tree", "/dev/null"])).stdout.trim();
+  const mb = born ? await git(["merge-base", "HEAD", target]) : { code: 1 };
   const fork = mb.code === 0 ? mb.stdout.trim() : null;
-  const { files: parsed, untracked } = await diffFiles(git, fork ?? "HEAD", { maxUntracked, max });
+  const { files: parsed, untracked } = await diffFiles(git, fork ?? tip, { maxUntracked, max });
   const count = async (range) => Number((await git(["rev-list", "--count", range])).stdout.trim()) || 0;
   const upstream = `origin/${branch}`;
   const pushed = branch !== "HEAD" && (await git(["rev-parse", "--verify", "--quiet", upstream])).code === 0;
@@ -143,7 +146,7 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
   const [onRemote, committed, changed] = await Promise.all([
     pushed && fork && shared !== fork ? names([fork, shared]) : new Set(),
     shared ? names([shared, "HEAD"]) : new Set(),
-    names(["HEAD"]),
+    names([tip]),
   ]);
   for (const path of untracked) changed.add(path);
   const files = parsed.map((f) => ({ ...f, state: { uncommitted: changed.has(f.new_path), committed: committed.has(f.new_path), pushed: onRemote.has(f.new_path) } }));

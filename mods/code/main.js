@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState, ScrollHandle, Scrollbar, TextView, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { theme, props, focused, exec, home, appHome, readTextFile, writeTextFile, closeOverlay, run, watchFolder, shared, setShared, settings } from "herdr";
+import { theme, props, focused, panes, exec, home, appHome, readTextFile, writeTextFile, closeOverlay, run, watchFolder, shared, setShared, settings } from "herdr";
 import { launch, fileUri, uriPath } from "./lsp.js";
 import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
@@ -203,8 +203,10 @@ const SERVERS = {
     command: () => ["rust-analyzer"],
     install: "rustup",
     workspace: "Cargo.toml",
-    prepare: (_view, { cwd }) => {
-      const settings = { "rust-analyzer": { linkedProjects: [`${cwd}/Cargo.toml`] } };
+    // Clippy's lints on save when rustup has it, not just the compiler's (`cargo check`).
+    async prepare(_view, { cwd }) {
+      const clippy = (await exec("cargo", ["clippy", "--version"], { cwd })).code === 0;
+      const settings = { "rust-analyzer": { linkedProjects: [`${cwd}/Cargo.toml`], ...(clippy ? { check: { command: "clippy" } } : {}) } };
       return { settings, options: settings["rust-analyzer"] };
     },
   },
@@ -679,6 +681,13 @@ export default class Code extends View {
     });
     this.finder.on("focus", () => { this.finderFocus = true; });
     this.finder.on("blur", () => { this.finderFocus = false; });
+    // Herdr gives a pane back the keyboard by focusing the window, not the mod: keepFocus hands it to the field it was in.
+    this.inField = null;
+    this.lastField = null;
+    this.myPane = null;
+    this.lastPane = null;
+    for (const field of [this.finder, this.grepInput, this.symbolInput, this.replaceInput, this.findInput, this.commentInput]) this.trackField(field);
+    cx.timer.every(250, () => this.keepFocus());
     cx.spawn(async (cx) => {
       try {
         this.config = JSON.parse((await readTextFile(`${MOD_DIR()}/config.json`)) ?? "{}");
@@ -717,6 +726,7 @@ export default class Code extends View {
   }
 
   startGrep() {
+    if (this.mode === "search" && this.sidebarShown && this.backToCode([this.grepInput, this.symbolInput, this.replaceInput])) return;
     this.sidebarShown = true;
     this.mode = "search";
     const document = this.current;
@@ -945,6 +955,7 @@ export default class Code extends View {
   }
 
   focusFinder() {
+    if (this.backToCode([this.finder])) return;
     this.sidebarShown = true;
     this.mode = "files";
     this.finder.focus();
@@ -2315,7 +2326,7 @@ export default class Code extends View {
 
   startFind() {
     const document = this.current;
-    if (!document) return;
+    if (!document || (this.findOpen && this.backToCode([this.findInput]))) return;
     const { start, end } = this.activeState(document).selected_range();
     const selected = this.activeState(document).value().slice(Math.min(start, end), Math.max(start, end));
     this.findOpen = true;
@@ -2958,10 +2969,11 @@ export default class Code extends View {
       await writeTextFile(document.path, text, document.saved);
       document.saved = text;
       document.dirty = false;
-      this.flushChange(document);
-      this.notifyServers(document, "textDocument/didSave", { textDocument: { uri: document.uri }, text });
       this.message = `Saved ${this.relative(document.path)}`;
+      // Fixed first, so the servers check (clippy) the file as it ends up.
       await this.fixOnSave(document);
+      this.flushChange(document);
+      this.notifyServers(document, "textDocument/didSave", { textDocument: { uri: document.uri }, text: document.saved });
       this.loadChanges();
     } catch (error) {
       this.message = `Not saved: ${error?.message ?? error}`;
@@ -2980,6 +2992,10 @@ export default class Code extends View {
       const ruff = venv && (await runnable(`${venv}/bin/ruff`)) ? `${venv}/bin/ruff` : (await exec("sh", ["-c", "command -v ruff"])).stdout.trim();
       return ruff ? [{ command: [ruff, "check", "--fix", "--quiet", path], cwd: this.root }, { command: [ruff, "format", "--quiet", path], cwd: this.root }] : [];
     }
+    if (extension === "rs") {
+      const rustfmt = (await exec("sh", ["-c", "command -v rustfmt"])).stdout.trim();
+      return rustfmt ? [{ command: [rustfmt, "--edition", await this.rustEdition(path), path], cwd: dirname(path) }] : [];
+    }
     if (["vue", "js", "jsx", "ts", "tsx", "mjs", "cjs"].includes(extension)) {
       for (let folder = dirname(path); folder.startsWith(this.root); folder = dirname(folder)) {
         if (await runnable(`${folder}/node_modules/.bin/eslint`)) return [{ command: [`${folder}/node_modules/.bin/eslint`, "--fix", path], cwd: folder }];
@@ -2987,6 +3003,17 @@ export default class Code extends View {
       }
     }
     return [];
+  }
+
+  // rustfmt alone formats as Rust 2015: the edition comes from the crate's Cargo.toml, or its workspace's (`edition.workspace = true`).
+  async rustEdition(path) {
+    for (let folder = dirname(path); folder && folder !== "/"; folder = dirname(folder)) {
+      const manifest = await readTextFile(`${folder}/Cargo.toml`).catch(() => null);
+      const edition = manifest && /^\s*edition\s*=\s*"(\d{4})"/m.exec(manifest)?.[1];
+      if (edition) return edition;
+      if (folder === this.root) break;
+    }
+    return "2021";
   }
 
   async fixOnSave(document) {
@@ -3071,7 +3098,37 @@ export default class Code extends View {
     return true;
   }
 
+  trackField(field, refocus = () => field.focus()) {
+    field.on("focus", () => {
+      this.inField = field;
+      this.lastField = refocus;
+      const pane = focused()?.pane;
+      if (pane && panes().find((p) => p.pane === pane)?.mod === "code") this.myPane = pane;
+    });
+    field.on("blur", () => { if (this.inField === field) this.inField = null; });
+  }
+
+  // The keyboard comes back to this pane (a key, cmd-e, a click on its border): the field it was in gets it, the editor with its cursor where it was.
+  keepFocus() {
+    const pane = focused()?.pane ?? null;
+    const was = this.lastPane;
+    this.lastPane = pane;
+    if (!this.myPane || pane !== this.myPane) return;
+    // For a moment: whatever brought the pane here (cmd-e's overlay closing) may focus the window once more.
+    if (was !== pane) this.focusUntil = Date.now() + 1500;
+    if (Date.now() < (this.focusUntil ?? 0) && !this.inField && !this.handle.is_focused()) this.lastField?.();
+  }
+
+  // The search key pressed again in its own field goes back to the code, the search staying open.
+  backToCode(fields) {
+    if (!this.current || !fields.includes(this.inField)) return false;
+    this.focusActive(this.current);
+    this.redraw();
+    return true;
+  }
+
   trackTyping(document, state) {
+    this.trackField(state, () => this.focusActive(this.current));
     state.on("focus", () => { this.typing = { document, state }; });
     state.on("blur", () => { if (this.typing?.state === state) this.typing = null; });
   }

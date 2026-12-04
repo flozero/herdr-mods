@@ -72,3 +72,15 @@ for (const [name, key] of Object.entries(CONFIGS)) {
   });
   void name;
 }
+
+test("code: a repository with no commit yet lists its files as changes", async () => {
+  const exec = execWith("diff.noprefix");
+  const top = mkdtempSync(join(tmpdir(), "git-unborn-"));
+  await exec("git", ["-C", top, "init", "-q", "-b", "main"]);
+  writeFileSync(join(top, "staged.rs"), "fn main() {}\n");
+  writeFileSync(join(top, "loose.rs"), "fn f() {}\n");
+  await exec("git", ["-C", top, "add", "staged.rs"]);
+  const changes = await code.branchDiff(exec, top);
+  assert.deepEqual(changes.files.map((f) => [f.new_path, f.state.uncommitted]).sort(), [["loose.rs", true], ["staged.rs", true]]);
+  rmSync(top, { recursive: true, force: true });
+});
