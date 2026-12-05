@@ -84,3 +84,16 @@ export function textChange(before, after) {
   const end = positionAt(before, before.length - tail);
   return { range: { start, end }, text: after.slice(head, after.length - tail) };
 }
+
+// The cursor `step` lines up (negative) or down, on the same column when the line is long enough, stopping at the first and last lines.
+export function jumpLines(text, at, step) {
+  let start = at > 0 ? startOf(text, at) : 0;
+  const column = at - start;
+  for (let i = 0; i < -step && start > 0; i++) start = start > 1 ? startOf(text, start - 1) : 0;
+  for (let i = 0; i < step; i++) {
+    const newline = text.indexOf("\n", start);
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  return Math.min(start + column, endOf(text, start));
+}

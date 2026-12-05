@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { deleteLines, cutLines, moveLines, duplicateLines, textChange } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/lines.js"));
+const { deleteLines, cutLines, moveLines, duplicateLines, textChange, jumpLines } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/lines.js"));
 
 // What the editor does with an edit: replace text[from, to], then select start..end. `|` marks the cursor, `[` `]` a selection.
 const parse = (marked) => {
@@ -109,4 +109,19 @@ test("a change sends only the range of the old text that changed", () => {
   assert.deepEqual(textChange("\na\nb", "a\nb"), { range: { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } }, text: "" });
   // A character outside the BMP is two UTF-16 units: the range does not cut it in half.
   assert.deepEqual(textChange("x😀", "x😁"), { range: { start: { line: 0, character: 1 }, end: { line: 0, character: 3 } }, text: "😁" });
+});
+
+test("ctrl-up/down go 20 lines, on the same column when the line is long enough, and stop at the ends", () => {
+  const text = Array.from({ length: 50 }, (_, i) => (i % 2 ? "long line" : "ab")).join("\n");
+  const lines = text.split("\n");
+  const offset = (line, character) => lines.slice(0, line).join("\n").length + (line ? 1 : 0) + character;
+  assert.equal(jumpLines(text, offset(5, 6), 20), offset(25, 6));
+  assert.equal(jumpLines(text, offset(5, 6), -20), offset(0, 2));
+  assert.equal(jumpLines(text, offset(4, 1), 20), offset(24, 1));
+  assert.equal(jumpLines(text, offset(40, 1), 20), offset(49, 1));
+  // Down then up comes back, away from the ends.
+  for (let line = 0; line < 30; line++) for (const character of [0, 1]) {
+    const at = offset(line, character);
+    assert.equal(jumpLines(text, jumpLines(text, at, 20), -20), at);
+  }
 });

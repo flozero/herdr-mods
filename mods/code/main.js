@@ -6,7 +6,7 @@ import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
 import { filterShortcuts } from "./shortcuts.js";
-import { deleteLines, cutLines, moveLines, duplicateLines, textChange } from "./lines.js";
+import { deleteLines, cutLines, moveLines, duplicateLines, textChange, jumpLines } from "./lines.js";
 import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
 import { lineDiff, suggestionFrom } from "./review/diff.js";
@@ -83,6 +83,7 @@ const firstDifference = (a, b) => {
   return i;
 };
 
+const JUMP_LINES = 20;
 const ACTIONS = [
   { id: "undo", key: "ctrl-z", aliases: ["cmd-z"], label: "Undo", run: (view) => view.stepHistory(-1) },
   { id: "redo", key: "ctrl-shift-z", aliases: ["cmd-shift-z", "ctrl-y"], label: "Redo", run: (view) => view.stepHistory(1) },
@@ -102,8 +103,10 @@ const ACTIONS = [
   { id: "cutLine", key: "ctrl-x", aliases: ["cmd-x"], label: "Cut the selection, or the line when nothing is selected", run: (view, cx) => view.editLines(cutLines, cx) !== false || view.clipboard("cut", cx) },
   { id: "copy", key: "ctrl-c", label: "Copy the selection", run: (view, cx) => view.clipboard("copy", cx) },
   { id: "paste", key: "ctrl-v", label: "Paste", run: (view, cx) => view.clipboard("paste", cx) },
-  { id: "moveLineUp", key: "alt-up", aliases: ["ctrl-up"], label: "Move the line up", run: (view, cx) => view.editLines(moveLines(-1), cx) },
-  { id: "moveLineDown", key: "alt-down", aliases: ["ctrl-down"], label: "Move the line down", run: (view, cx) => view.editLines(moveLines(1), cx) },
+  { id: "moveLineUp", key: "alt-up", label: "Move the line up", run: (view, cx) => view.editLines(moveLines(-1), cx) },
+  { id: "moveLineDown", key: "alt-down", label: "Move the line down", run: (view, cx) => view.editLines(moveLines(1), cx) },
+  { id: "jumpUp", key: "ctrl-up", label: `Go up ${JUMP_LINES} lines`, run: (view) => view.jumpLines(-JUMP_LINES) },
+  { id: "jumpDown", key: "ctrl-down", label: `Go down ${JUMP_LINES} lines`, run: (view) => view.jumpLines(JUMP_LINES) },
   { id: "duplicateLine", key: "ctrl-shift-d", label: "Duplicate the line", run: (view, cx) => view.editLines(duplicateLines, cx) },
   { id: "definition", key: "f12", label: "Go to definition", run: (view) => view.goToDefinition() },
   { id: "find", key: "cmd-f", aliases: ["ctrl-f"], label: "Find in the file", run: (view) => view.startFind() },
@@ -3461,6 +3464,18 @@ export default class Code extends View {
     state.set_selected_range({ start: edit.from, end: edit.to });
     state.replace(edit.text);
     state.set_selected_range({ start: edit.start, end: edit.end });
+    return true;
+  }
+
+  // Ctrl-up/down: between a line and the whole file. The view scrolls as much, so the cursor stays where it was on the screen.
+  jumpLines(step) {
+    const { document, state } = this.typing ?? {};
+    if (!document || this.documents.get(document.path) !== document) return false;
+    const text = state.value();
+    const at = jumpLines(text, state.selected_range().end, step);
+    state.set_selected_range({ start: at, end: at });
+    const top = state.scroll_top();
+    if (top !== null) state.set_scroll_top(Math.max(0, top + step * (this.lineHeight ?? FALLBACK_LINE_PX * herdrZoom())));
     return true;
   }
 

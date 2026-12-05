@@ -54,7 +54,8 @@ From `keys/code.json` and `keys/code.linux.json`. On Linux, Herdr's keys that th
 | `ctrl-shift-k` | delete the line (every line the selection touches) |
 | `ctrl-x` | with nothing selected, cut the line (to the clipboard); with a selection it cuts that, as usual |
 | `ctrl-c`, `ctrl-v` | copy the selection, paste (as `cmd-c`, `cmd-v` on macOS) |
-| `alt-up`, `alt-down`, or `ctrl-up`, `ctrl-down` | move the line, or the selected lines, up or down |
+| `alt-up`, `alt-down` | move the line, or the selected lines, up or down |
+| `ctrl-up`, `ctrl-down` | go up or down 20 lines, the view scrolling as much |
 | `ctrl-shift-d` | duplicate the line, or the selected lines, below |
 | `f12`, `cmd-click` | go to definition |
 | `shift-f12`, right click, `ctrl-click` (macOS), `ctrl-cmd-click` (ctrl + Super + click on Linux, where Super alone moves the window on Omarchy and `ctrl-click` is go to definition) | show where it is used (click a line to go there, `Esc` closes) |
