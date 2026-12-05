@@ -3,17 +3,25 @@ import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify, props, closeOverlay, run, theme, shared, checking, updates } from "herdr";
 import { KEYS_DIR, restoreKeys, formatKeys } from "./keys.js";
 
-const COPIES = [
+const SHARED_COPIES = [
   { from: "mods/worktree", to: "mods/my-worktree" },
   { from: "mods/menu", to: "mods/my-menu" },
   { from: "mods/new-menu", to: "mods/my-new-menu" },
-  { from: "mods/spaces", to: "mods/my-spaces" },
-  { from: "mods/tabs", to: "mods/my-tabs" },
   { from: "mods/workspace-status", to: "mods/my-workspace-status" },
   { from: "layouts/main.json", to: "layouts/my-main.json" },
 ];
+const SHEET_COPIES = [
+  ...SHARED_COPIES,
+  { from: "mods/sheet-side", to: "mods/my-sheet-side" },
+  { from: "mods/sheet-tabs", to: "mods/my-sheet-tabs" },
+];
+const CLASSIC_COPIES = [
+  ...SHARED_COPIES,
+  { from: "mods/spaces", to: "mods/my-spaces" },
+  { from: "mods/tabs", to: "mods/my-tabs" },
+];
 const PATCHES = ["use-patched-copies", "sync-new-worktrees", "worktree-settings", "remove-locked-worktrees", "new-worktree-dialog", "new-space-here", "sync-existing-worktrees", "typed-branch-prefix", "configurable-agent", "statusbar", "worktree-skills", "worktree-parent-space", "space-status-dot"];
-const STACKS = ["", "0.1.18/"];
+const STACKS = [{ dir: "", copies: SHEET_COPIES }, { dir: "0.1.18/", copies: CLASSIC_COPIES }];
 const LAYOUT = "my-main";
 
 const out = (r) => (r.stderr || r.stdout || "").trim();
@@ -35,7 +43,7 @@ async function applyStack(stack) {
   const home = appHome();
   const root = (await exec("mktemp", ["-d"])).stdout.trim();
   const patches = PATCHES.map((name) => ({ name }));
-  const copies = COPIES.map((c) => ({ ...c, patches: [] }));
+  const copies = stack.copies.map((c) => ({ ...c, patches: [] }));
   try {
     for (const c of copies) {
       const copied = await exec("sh", ["-c", 'mkdir -p "$(dirname "$2")" && cp -R "$1" "$2"', "sh", `${home}/${c.from}`, `${root}/${c.from}`]);
@@ -43,7 +51,7 @@ async function applyStack(stack) {
     }
     if (copies.some((c) => c.error)) return { patches, copies };
     for (const p of patches) {
-      const file = `${home}/mods/patcher/patches/${stack}${p.name}.patch`;
+      const file = `${home}/mods/patcher/patches/${stack.dir}${p.name}.patch`;
       const text = await readTextFile(file);
       if (text === null) {
         p.error = `${file} is missing.`;

@@ -1,38 +1,67 @@
-diff -ruN a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-11-24 09:45:07
-+++ b/layouts/main.json	2026-11-24 09:45:07
-@@ -15,6 +15,9 @@
-     "width": 1,
-     "color": "border"
-   },
+diff --git a/layouts/main.json b/layouts/main.json
+index 5cc6598..6feb449 100644
+--- a/layouts/main.json
++++ b/layouts/main.json
+@@ -214,6 +214,9 @@
+     6,
+     18
+   ],
 +  "floating": [
 +    { "id": "patcher", "content": { "mod": "patcher" }, "edge": "bottom", "align": "end" }
 +  ],
    "children": [
      {
        "id": "sidebar",
-@@ -50,7 +53,7 @@
-               },
-               "min": 90,
-               "content": {
--                "mod": "spaces"
-+                "mod": "my-spaces"
-               }
-             },
-             {
-@@ -94,7 +97,7 @@
+@@ -233,7 +236,7 @@
            },
            "window_drag": true,
            "content": {
--            "mod": "tabs"
-+            "mod": "my-tabs"
+-            "mod": "sheet-side",
++            "mod": "my-sheet-side",
+             "props": {
+               "part": "top"
+             }
+@@ -257,7 +260,7 @@
+               },
+               "min": 90,
+               "content": {
+-                "mod": "sheet-side",
++                "mod": "my-sheet-side",
+                 "props": {
+                   "part": "spaces"
+                 }
+@@ -271,7 +274,7 @@
+               },
+               "min": 90,
+               "content": {
+-                "mod": "sheet-side",
++                "mod": "my-sheet-side",
+                 "props": {
+                   "part": "agents"
+                 }
+@@ -286,7 +289,7 @@
+             "px": 32
+           },
+           "content": {
+-            "mod": "sheet-side",
++            "mod": "my-sheet-side",
+             "props": {
+               "part": "foot"
+             }
+@@ -307,7 +310,7 @@
+           },
+           "window_drag": true,
+           "content": {
+-            "mod": "sheet-tabs"
++            "mod": "my-sheet-tabs"
            }
          },
          {
-diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-24 09:45:07
-+++ b/mods/menu/main.js	2026-11-24 09:45:07
-@@ -113,7 +113,7 @@
+diff --git a/mods/menu/main.js b/mods/menu/main.js
+index 06d0913..602b067 100644
+--- a/mods/menu/main.js
++++ b/mods/menu/main.js
+@@ -160,7 +160,7 @@ export default class Menu extends View {
      const it = items(props(), this.git)[i];
      if (!it) return;
      closeOverlay(props()?.overlay);
@@ -41,10 +70,11 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      else run(it[1], it[2]);
    }
  
-diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-11-24 09:45:07
-+++ b/mods/new-menu/main.js	2026-11-24 09:45:07
-@@ -67,7 +67,7 @@
+diff --git a/mods/new-menu/main.js b/mods/new-menu/main.js
+index 7b1a20f..8363ac0 100644
+--- a/mods/new-menu/main.js
++++ b/mods/new-menu/main.js
+@@ -103,7 +103,7 @@ export default class NewMenu extends View {
          .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
        .child(div().h(1).mx(4).my(5).bg(t.border))
        .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new"), shortcut("space.new")))
@@ -54,27 +84,64 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
 +      .child(this.row("worktree-open", svg("mods/workspace-chrome/branch.svg").size(14), "Open worktree\u2026", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)));
    }
  }
-diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
---- a/mods/spaces/main.js	2026-11-24 09:45:07
-+++ b/mods/spaces/main.js	2026-11-24 09:45:07
-@@ -302,7 +302,7 @@
- 
-   menu(w) {
-     // A popup is as tall as its items; height is only the most.
--    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
-+    openOverlay({ mod: "my-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+diff --git a/mods/sheet-side/main.js b/mods/sheet-side/main.js
+index aabf8b7..335d5de 100644
+--- a/mods/sheet-side/main.js
++++ b/mods/sheet-side/main.js
+@@ -71,7 +71,7 @@ export default class SheetSide extends View {
+   footer(t, narrow) {
+     const machine = spaces().find(s => s.active)?.machine ?? null;
+     const label = machine ?? "This computer";
+-    const openMachines = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320,
++    const openMachines = () => openOverlay({ mod: "my-sheet-side", kind: "popup", width: 220, height: 320,
+       props: { menu: "machines" } });
+     const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
+       .relative().when(Boolean(updates().app.ready), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
+diff --git a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+index bf88bd7..197b43d 100644
+--- a/mods/sheet-side/menus.js
++++ b/mods/sheet-side/menus.js
+@@ -117,7 +117,7 @@ export class SidebarMenu {
+     } });
+     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
+       closeOverlay(props().overlay);
+-      openOverlay({ mod: "worktree", kind: "dialog",
++      openOverlay({ mod: "my-worktree", kind: "dialog",
+         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
+         props: { space: id, action } });
+     } });
+diff --git a/mods/sheet-side/spaces.js b/mods/sheet-side/spaces.js
+index c66a37d..3764780 100644
+--- a/mods/sheet-side/spaces.js
++++ b/mods/sheet-side/spaces.js
+@@ -350,7 +350,7 @@ export class SpaceList {
    }
  
-   orderingDue(now) {
-diff -ruN a/mods/tabs/main.js b/mods/tabs/main.js
---- a/mods/tabs/main.js	2026-11-24 09:45:07
-+++ b/mods/tabs/main.js	2026-11-24 09:45:07
-@@ -147,7 +147,7 @@
-       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
-         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
-         .children(shown.map(item)))
--      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
-+      .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 })))
-       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+   menu(w) {
+-    openOverlay({ mod: "sheet-side", kind: "popup", width: 216, height: 260, props: { menu: "space", space: w.id } });
++    openOverlay({ mod: "my-sheet-side", kind: "popup", width: 216, height: 260, props: { menu: "space", space: w.id } });
+   }
+ 
+   orderingDue(now, ms) {
+diff --git a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
+index 73c887b..1ace8ea 100644
+--- a/mods/sheet-tabs/main.js
++++ b/mods/sheet-tabs/main.js
+@@ -219,7 +219,7 @@ export default class Tabs extends View {
+           if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
+           else run("tab.select", { id: c.id });
+         })
+-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
++        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "my-menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
+           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
+         .child(div().min_w(0).max_w(170).truncate().child(name))
+@@ -269,7 +269,7 @@ export default class Tabs extends View {
+           .children(shown.map(item)))
+         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
+       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
+-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
++        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 }))))
+       .child(div().flex_1())
+       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))

@@ -1,6 +1,7 @@
-diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-12-01 13:43:40
-+++ b/mods/menu/main.js	2026-12-01 13:46:34
+diff --git a/mods/menu/main.js b/mods/menu/main.js
+index 44b7f28..cbeec32 100644
+--- a/mods/menu/main.js
++++ b/mods/menu/main.js
 @@ -5,7 +5,7 @@
  
  import { View, div, svg } from "gpui-kit";
@@ -10,7 +11,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
  
  // Where a space is now: its first terminal's live folder, else where it was made.
  function place(s) {
-@@ -71,7 +71,7 @@
+@@ -71,7 +71,7 @@ function items(p, git) {
      case "space":
        return [
          ["Rename", "space.rename", { id: tg.id }],
@@ -19,7 +20,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
          ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
          ["Close", "space.close", { id: tg.id }],
        ];
-@@ -88,7 +88,7 @@
+@@ -88,7 +88,7 @@ function items(p, git) {
  }
  
  function menuIcon(command, args) {
@@ -28,7 +29,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    return `mods/workspace-chrome/${name}.svg`;
  }
  
-@@ -168,6 +168,7 @@
+@@ -168,6 +168,7 @@ export default class Menu extends View {
      if (!it) return;
      closeOverlay(props()?.overlay);
      if (it[1] === "worktree") openOverlay({ mod: "my-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : it[2].action === "new" ? { width: 440, height: 400 } : { width: 440, height: 260 }), props: it[2] });
@@ -36,10 +37,11 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      else run(it[1], it[2]);
    }
  
-diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-12-01 13:43:52
-+++ b/mods/new-menu/main.js	2026-12-01 13:44:02
-@@ -95,7 +95,7 @@
+diff --git a/mods/new-menu/main.js b/mods/new-menu/main.js
+index 28c3f40..6f065e3 100644
+--- a/mods/new-menu/main.js
++++ b/mods/new-menu/main.js
+@@ -95,7 +95,7 @@ export default class NewMenu extends View {
      const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
      const installed = this.agents.filter(a => a.installed);
      const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
@@ -48,7 +50,7 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
        .id("new-menu").track_focus(this.handle)
        .on_key_down((e) => {
          if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
-@@ -113,6 +113,7 @@
+@@ -113,6 +113,7 @@ export default class NewMenu extends View {
        .child(div().h(1).mx(4).my(5).bg(t.border))
        .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new", here()), shortcut("space.new")))
        .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 400, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
@@ -57,3 +59,32 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
 +      .child(this.row("worktree-sync", svg("mods/workspace-chrome/branch.svg").size(14), "Sync worktrees", () => setShared("worktree-sync.request", { space: space?.id, at: Date.now() }), "", Boolean(space)));
    }
  }
+diff --git a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+index 72729d0..9e73e25 100644
+--- a/mods/sheet-side/menus.js
++++ b/mods/sheet-side/menus.js
+@@ -123,7 +123,10 @@ export class SidebarMenu {
+     } });
+     return [
+       command("Rename", "square-pen", "space.rename"),
+-      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
++      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open"), { label: "Sync worktrees", icon: "git-branch", action: () => {
++        closeOverlay(props().overlay);
++        setShared("worktree-sync.request", { space: id, at: Date.now() });
++      } }] : []),
+       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
+       { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },
+       { ...command("Close", "x", "space.close"), separated: true },
+diff --git a/mods/sheet-side/spaces.js b/mods/sheet-side/spaces.js
+index e09066b..ce8fab6 100644
+--- a/mods/sheet-side/spaces.js
++++ b/mods/sheet-side/spaces.js
+@@ -358,7 +358,7 @@ export class SpaceList {
+   }
+ 
+   menu(w) {
+-    openOverlay({ mod: "my-sheet-side", kind: "popup", width: 216, height: 260, props: { menu: "space", space: w.id } });
++    openOverlay({ mod: "my-sheet-side", kind: "popup", width: 216, height: 300, props: { menu: "space", space: w.id } });
+   }
+ 
+   orderingDue(now, ms) {

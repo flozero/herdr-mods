@@ -1,7 +1,8 @@
-diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-24 09:46:32
-+++ b/mods/worktree/main.js	2026-11-24 09:46:32
-@@ -54,6 +54,10 @@
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 62b29c5..2d85708 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
+@@ -54,6 +54,10 @@ const flag = (value, name) => {
    return value;
  };
  const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -12,7 +13,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  
  async function worktreeSettings(repo, userHome, on, creating) {
    const mine = await personal();
-@@ -79,6 +83,8 @@
+@@ -79,6 +83,8 @@ async function worktreeSettings(repo, userHome, on, creating) {
      teardown: [...command(here.teardown, from("teardown")), ...command(mine.teardown, "worktrees.teardown")],
      deleteBranch: flag(here.deleteBranch, from("deleteBranch")) ?? flag(mine.deleteBranch, "worktrees.deleteBranch") ?? false,
      branchPrefix: typeof mine.branchPrefix === "string" ? mine.branchPrefix : "",
@@ -21,7 +22,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    };
  }
  
-@@ -248,7 +254,7 @@
+@@ -248,7 +254,7 @@ export default class Worktree extends View {
      this.inputFocused = this.opening || Boolean(props()?.branch);
      this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
      this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
@@ -30,7 +31,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      this.message.on("change", (_e, cx) => this.suggest(cx));
      this.message.on("submit", (_e, cx) => this.go(cx));
      this.spaceName = InputState.new({ value: props()?.name ?? "", placeholder: "space name (optional)" });
-@@ -340,8 +346,8 @@
+@@ -340,8 +346,8 @@ export default class Worktree extends View {
        cx.spawn(async (cx) => {
          let name = "";
          try {
@@ -41,7 +42,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
            const words = r.code === 0 ? toSlug(r.stdout) : "";
            if (words) name = `${this.worktrees?.branchPrefix ?? ""}${words}`;
          } catch {}
-@@ -361,6 +367,14 @@
+@@ -361,6 +367,14 @@ export default class Worktree extends View {
      });
    }
  
@@ -56,7 +57,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    field(state, focused, t) {
      return this.busy ? h_flex().h(32).px(10).items_center().rounded(6).border(1).border_color(t.input).bg(t.background).text_color(t.muted).opacity(0.6).child(div().truncate().child(state.value() || " ")) : Input.new(state).h(32).px(10).items_center().rounded(6).border(1).border_color(focused ? t.accent : t.input).bg(t.background).text_color(t.foreground);
    }
-@@ -416,7 +430,7 @@
+@@ -416,7 +430,7 @@ export default class Worktree extends View {
      if (!r.ok) return r.err || "git worktree add failed.";
      const p = props();
      const task = p.task ?? (this.message.value().trim() || undefined);

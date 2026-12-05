@@ -6,10 +6,15 @@ follow Herdr's updates and a release that breaks a change is caught, not lost.
 Herdr replaces its shipped mods and layouts at every start, so they can't be changed in
 place. `main.js` has three lists:
 
-- `COPIES`: Herdr's originals that get a copy (`mods/worktree` → `mods/my-worktree`,
-  `layouts/main.json` → `layouts/my-main.json`, …);
+- `SHARED_COPIES`, `SHEET_COPIES`, `CLASSIC_COPIES`: Herdr's originals that get a copy
+  (`mods/worktree` → `mods/my-worktree`, `layouts/main.json` → `layouts/my-main.json`, …).
+  The sheet layout (sidebar `sheet-side`, tab bar `sheet-tabs`) adds `my-sheet-side` and
+  `my-sheet-tabs`; the classic one (`spaces`, `tabs`) adds `my-spaces` and `my-tabs`;
 - `PATCHES`: `patches/<name>.patch`, applied in that order;
-- `STACKS`: the folders of `patches/` tried in turn. `patches/` is made on Herdr's `master`, `patches/0.1.18/` on the v0.1.18 release; the first stack that applies whole is used. Older releases aren't patched anymore.
+- `STACKS`: the folders of `patches/` tried in turn, each with its copies. `patches/` is
+  made on Herdr's `master` (the sheet layout, since v0.1.19), `patches/0.1.18/` on the
+  v0.1.18 release (the classic one); the first stack that applies whole is used. Older
+  releases aren't patched anymore.
 
 The patcher copies every original to a temporary folder at its own path
 (`mods/worktree/…`), applies each patch there with `git apply` (exact context, no fuzz),
@@ -79,7 +84,7 @@ When Herdr updates and a patch fails (say `worktree-settings`):
 ```sh
 H=~/.config/herdr-app; P=$H/mods/patcher/patches
 cd "$(mktemp -d)" && mkdir -p a/mods a/layouts
-cp -R $H/mods/worktree $H/mods/menu $H/mods/new-menu $H/mods/spaces $H/mods/tabs a/mods/
+cp -R $H/mods/worktree $H/mods/menu $H/mods/new-menu $H/mods/sheet-side $H/mods/sheet-tabs $H/mods/workspace-status a/mods/
 cp $H/layouts/main.json a/layouts/
 for p in use-patched-copies sync-new-worktrees; do (cd a && git apply $P/$p.patch); done
 cp -R a b

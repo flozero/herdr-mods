@@ -1,18 +1,31 @@
-diff -ruN a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-12-01 13:46:34
-+++ b/layouts/main.json	2026-12-01 13:46:34
-@@ -179,7 +179,7 @@
-             "px": 28
+diff --git a/layouts/main.json b/layouts/main.json
+index 64c3400..7022fec 100644
+--- a/layouts/main.json
++++ b/layouts/main.json
+@@ -433,12 +433,14 @@
+           ]
+         },
+         {
+-          "id": "work-bottom",
+-          "type": "row",
++          "id": "status",
++          "type": "block",
+           "size": {
+-            "px": 8
++            "px": 28
            },
-           "content": {
--            "mod": "workspace-status"
+-          "children": []
++          "content": {
 +            "mod": "my-workspace-status"
-           }
++          }
          }
        ]
-diff -ruN a/mods/workspace-status/context.js b/mods/workspace-status/context.js
---- a/mods/workspace-status/context.js	1969-12-31 19:00:00
-+++ b/mods/workspace-status/context.js	2026-12-01 13:46:34
+     }
+diff --git a/mods/workspace-status/context.js b/mods/workspace-status/context.js
+new file mode 100644
+index 0000000..79fe99a
+--- /dev/null
++++ b/mods/workspace-status/context.js
 @@ -0,0 +1,111 @@
 +import { exec, appHome, shared, setShared } from "herdr";
 +
@@ -125,25 +138,25 @@ diff -ruN a/mods/workspace-status/context.js b/mods/workspace-status/context.js
 +export function contextFor(root) {
 +  return (shared(KEY) ?? {})[root] ?? null;
 +}
-diff -ruN a/mods/workspace-status/main.js b/mods/workspace-status/main.js
---- a/mods/workspace-status/main.js	2026-12-01 13:46:34
-+++ b/mods/workspace-status/main.js	2026-12-01 13:47:00
-@@ -1,7 +1,13 @@
+diff --git a/mods/workspace-status/main.js b/mods/workspace-status/main.js
+index a933964..2597d50 100644
+--- a/mods/workspace-status/main.js
++++ b/mods/workspace-status/main.js
+@@ -1,6 +1,12 @@
  import { View, div, svg } from "gpui-kit";
  import { h_flex } from "gpui-base";
 -import { spaces, agents, theme, run, window, keys } from "herdr";
 +import { spaces, agents, theme, run, window, keys, exec, panes } from "herdr";
 +import { contextFor, fetchContext, publish } from "./context.js";
- 
++
 +const TICK = 3000;
 +const EVERY = 60000;
 +const BUSY_EVERY = 15000;
 +const base = (path) => String(path ?? "").split("/").pop() || "?";
-+
+ 
  function formatShortcut(keys, mac) {
    const labels = mac
-     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-@@ -50,6 +56,127 @@
+@@ -50,6 +56,127 @@ function formatShortcut(keys, mac) {
  }
  
  export default class WorkspaceStatus extends View {
@@ -271,7 +284,7 @@ diff -ruN a/mods/workspace-status/main.js b/mods/workspace-status/main.js
    // The palette key as actually bound, not a hardcoded one; without a
    // binding the hint stays useful ("commands") instead of lying.
    hint(t) {
-@@ -64,9 +191,25 @@
+@@ -64,9 +191,25 @@ export default class WorkspaceStatus extends View {
      const list = agents();
      const needs = list.filter(a => a.status === "blocked").length;
      const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);

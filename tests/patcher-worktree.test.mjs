@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const app = process.env.HERDR_APP_HOME ?? join(homedir(), ".config/herdr-app");
 const patcherSource = readFileSync(join(here, "../mods/patcher/main.js"), "utf8");
 const PATCHES = JSON.parse(patcherSource.match(/const PATCHES = (\[[^\]]*\]);/)[1]);
-const ORIGINALS = ["mods/worktree", "mods/menu", "mods/new-menu", "mods/spaces", "mods/tabs", "mods/workspace-status", "layouts/main.json"];
+const ORIGINALS = ["mods/worktree", "mods/menu", "mods/new-menu", "mods/sheet-side", "mods/sheet-tabs", "mods/workspace-status", "layouts/main.json"];
 const haveHerdr = ORIGINALS.every((p) => existsSync(join(app, p)));
 
 function patched() {
@@ -27,7 +27,12 @@ function patched() {
 }
 const built = haveHerdr ? patched() : null;
 process.on("exit", () => built && rmSync(built, { recursive: true, force: true }));
-const sourceOf = (mod) => readFileSync(join(built, "mods", mod, "main.js"), "utf8").replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
+const sourceOf = (mod, file = "main.js") => readFileSync(join(built, "mods", mod, file), "utf8").replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
+const spaceListOf = (globals) => {
+  const g = { layoutOptions: () => ({}), localStorage: { getItem: () => null, setItem() {} }, ...globals, checking: () => true };
+  const SpaceList = new Function(...Object.keys(g), `${sourceOf("sheet-side", "spaces.js")}; return SpaceList;`)(...Object.values(g));
+  return new SpaceList(null, false);
+};
 
 function element() {
   const node = { id: "", children: [] };
@@ -93,15 +98,15 @@ test("every patch applies in order on this Herdr's originals and the layout stay
   for (const name of PATCHES) assert.ok(existsSync(join(here, "../mods/patcher/patches", `${name}.md`)), `${name}.md documents it`);
   const layout = JSON.parse(readFileSync(join(built, "layouts/main.json"), "utf8"));
   assert.deepEqual(layout.floating.map((f) => f.content.mod), ["patcher", "worktree-sync"]);
-  for (const mod of ["worktree", "menu", "new-menu", "spaces", "tabs"]) {
-    const file = join(built, "mods", mod, "main.js");
+  for (const mod of ["worktree/main.js", "menu/main.js", "new-menu/main.js", "sheet-tabs/main.js", "sheet-side/main.js", "sheet-side/spaces.js", "sheet-side/menus.js"]) {
+    const file = join(built, "mods", mod);
     writeFileSync(`${file}.mjs`, readFileSync(file));
     const r = spawnSync(process.execPath, ["--check", `${file}.mjs`], { encoding: "utf8" });
     rmSync(`${file}.mjs`);
     assert.equal(r.status, 0, `${mod}: ${r.stderr}`);
   }
   assert.equal(layout.terminal_menu, "my-menu");
-  const opened = readdirSync(join(built, "mods")).flatMap((m) => readFileSync(join(built, "mods", m, "main.js"), "utf8").match(/mod: "(?:my-)?(?:worktree|new-menu)"/g) ?? []);
+  const opened = readdirSync(join(built, "mods")).flatMap((m) => readdirSync(join(built, "mods", m)).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(built, "mods", m, f), "utf8")).join("\n").match(/mod: "(?:my-)?(?:worktree|new-menu)"/g) ?? []);
   assert.ok(opened.length >= 4 && opened.every((m) => m.includes("my-")), opened.join(", "));
 });
 
@@ -246,8 +251,8 @@ test("New space starts where the focused terminal is, in every menu", { skip }, 
   const paneList = [{ tab: "t1", cwd: "/home/user/code/repo/src", focused: true }];
   const want = { folder: "/home/user/code/repo/src", machine: "" };
   const { globals } = harness({ spaceList, paneList });
-  for (const mod of ["menu", "new-menu", "spaces"]) {
-    const here = new Function(...Object.keys(globals), `${sourceOf(mod)}; return here;`)(...Object.values(globals));
+  for (const [mod, file] of [["menu"], ["new-menu"], ["sheet-side", "spaces.js"]]) {
+    const here = new Function(...Object.keys(globals), `${sourceOf(mod, file)}; return here;`)(...Object.values(globals));
     assert.deepEqual(here(), want, mod);
   }
   const items = new Function(...Object.keys(globals), `${sourceOf("menu")}; return items;`)(...Object.values(globals));
@@ -385,13 +390,12 @@ test("a worktree's space nests under the space New worktree was opened from, els
   };
   const moves = [];
   g.run = (command, args) => moves.push([command, args]);
-  const Spaces = new Function(...Object.keys(g), `${sourceOf("spaces")}; return Spaces;`)(...Object.values(g));
-  const s = new Spaces();
+  const s = spaceListOf(g);
   Object.assign(s, { shown: new Set(sp.map((w) => w.id)), born: {}, git: {} });
   for (const w of sp) s.git[JSON.stringify([null, w.folder])] = { repo: common, linked: w.id.startsWith("W") };
-  const out = s.ordered();
+  const out = s.ordered(sp, [{ name: null, layout: "ready" }]);
   assert.deepEqual(out.map((r) => r.w.id), ["A", "W3", "B", "W1", "W2"]);
-  assert.deepEqual(out.map((r) => r.tree), [null, "└─", null, "├─", "└─"]);
+  assert.deepEqual(out.map((r) => r.tree), [false, true, false, true, true]);
 });
 
 test("New worktree lists every root space; picking one makes the worktree in its repo, with its settings, under it", { skip }, async () => {
@@ -488,22 +492,21 @@ test("each space's row ends with its own agents' state, Needs you when blocked, 
     run: () => {}, openOverlay: () => {}, exec: async () => ({ code: 0, stdout: "", stderr: "" }), hc: async () => ({}), theme: () => ({}),
     shared: () => undefined, setShared: () => {}, watchFolder: async () => [], window: () => ({ platform: "macos" }), layout: () => ({}),
   };
-  const Spaces = new Function(...Object.keys(g), `${sourceOf("spaces")}; return Spaces;`)(...Object.values(g));
-  const s = new Spaces();
+  const s = spaceListOf(g);
   const dot = (id) => {
     const find = (n) => (n?.id === `state-${id}` ? n : (n?.children ?? []).map(find).find(Boolean));
     const w = sp.find((x) => x.id === id);
-    return find(s.row({ w, i: 0, g: null, tree: id === "W" ? "└─" : null }, {}).node);
+    return find(s.row({ w, i: 0, g: null, tree: id === "W" ? true : false }, {}, "#000", -1, sp).node);
   };
   assert.equal(dot("A").tooltip, "og tags · working");
   assert.equal(dot("W").tooltip, "docs nav · needs you");
   assert.equal(dot("S"), undefined);
   // Blocked: "Needs you" on the row, as in the agents list; working: no words.
-  assert.match(textOf(s.row({ w: sp[1], i: 1, g: null, tree: "└─" }, {}).node), /Needs you/);
-  assert.doesNotMatch(textOf(s.row({ w: sp[0], i: 0, g: null, tree: null }, {}).node), /Needs you/);
+  assert.match(textOf(s.row({ w: sp[1], i: 1, g: null, tree: true }, {}, "#000", -1, sp).node), /Needs you/);
+  assert.doesNotMatch(textOf(s.row({ w: sp[0], i: 0, g: null, tree: false }, {}, "#000", -1, sp).node), /Needs you/);
   // No branch on the right, even one the name doesn't say; ahead/behind and another repo's name stay.
-  const tail = (w, tree) => textOf(s.row({ w, i: 0, g: { name: "app", branch: "me/fix", ahead: 2, behind: 0 }, tree }, {}).node);
-  assert.doesNotMatch(tail(sp[1], "└─"), /me\/fix/);
+  const tail = (w, tree) => textOf(s.row({ w, i: 0, g: { name: "app", branch: "me/fix", ahead: 2, behind: 0 }, tree }, {}, "#000", -1, sp).node);
+  assert.doesNotMatch(tail(sp[1], true), /me\/fix/);
   assert.match(tail({ ...sp[0], name: "poc" }, null), /app/);
   assert.match(tail(sp[0], null), /\u21912/);
 });

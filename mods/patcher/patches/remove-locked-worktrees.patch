@@ -1,7 +1,8 @@
-diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-24 09:45:46
-+++ b/mods/worktree/main.js	2026-11-24 09:45:55
-@@ -192,6 +192,20 @@
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 6da1d03..c12aa95 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
+@@ -192,6 +192,20 @@ async function submodules(top, on) {
    return { mods, unpushed };
  }
  
@@ -22,7 +23,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  // The repo a folder belongs to: its main checkout and name, and whether
  // the folder is itself a linked worktree. null outside git.
  async function repoOf(folder, on) {
-@@ -234,6 +248,7 @@
+@@ -234,6 +248,7 @@ export default class Worktree extends View {
      this.repo = undefined; // undefined: looking, null: not in git
      this.dirty = false;
      this.unpushed = [];
@@ -30,7 +31,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      cx.spawn(async (cx) => {
        try {
          if (this.on) {
-@@ -252,6 +267,7 @@
+@@ -252,6 +267,7 @@ export default class Worktree extends View {
          if (repo && props().action === "remove") {
            this.dirty = (await git(repo.top, ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain"], this.on)).out !== "";
            this.unpushed = (await submodules(repo.top, this.on)).unpushed;
@@ -38,7 +39,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
          }
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
          this.repo = repo;
-@@ -349,9 +365,12 @@
+@@ -349,9 +365,12 @@ export default class Worktree extends View {
      if (!list.ok) return list.err || "git worktree list failed.";
      const checkout = list.out.split(/\n\n+/).map((record) => record.split("\n"))
        .find(([path]) => path === `worktree ${this.repo.top}`);
@@ -54,7 +55,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      const steps = this.skipTeardown ? [] : this.scripts("teardown");
      if (steps.length) {
        const branch = (await git(this.repo.top, ["branch", "--show-current"], this.on)).out;
-@@ -375,7 +394,8 @@
+@@ -375,7 +394,8 @@ export default class Worktree extends View {
        await cx.sleep(50);
      }
      const force = this.dirty || mods.length > 0;
@@ -64,7 +65,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      if (!r.ok) return r.err || "git worktree remove failed.";
      return "";
    }
-@@ -495,6 +515,7 @@
+@@ -495,6 +515,7 @@ export default class Worktree extends View {
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
        .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))

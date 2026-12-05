@@ -8,8 +8,9 @@ Made on top of: `new-space-here` (it goes after every other patch).
 
 ## What it does
 
-- `mods/menu` → `my-menu`: the space menu of a git space gets **Sync worktrees** after
-  Open worktree, with the branch icon.
+- `mods/sheet-side` → `my-sheet-side` (`menus.js`, the space menu) and `mods/menu` →
+  `my-menu`: the space menu of a git space gets **Sync worktrees** after Open worktree,
+  with the branch icon. The space menu's popup gets 40px taller (`spaces.js`).
 - `mods/new-menu` → `my-new-menu`: **Sync worktrees** after Open worktree…; the agent list
   gives it one row so the popup keeps its height.
 - Both set the shared value `worktree-sync.request` to `{ space, at }`. `worktree-sync`
@@ -18,6 +19,8 @@ Made on top of: `new-space-here` (it goes after every other patch).
 
 ## What it expects from Herdr's original
 
+- `mods/sheet-side/menus.js`: `...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),`.
+- `mods/sheet-side/spaces.js`: the space menu's `height: 260`.
 - `mods/menu/main.js`: the `herdr` import line, the `case "space":` list with
   `["Open worktree", "worktree", { space: tg.id, action: "open" }]`, `menuIcon`'s
   `command === "worktree" ? "git-branch"`, and `choose()` ending with `else run(it[1], it[2]);`.

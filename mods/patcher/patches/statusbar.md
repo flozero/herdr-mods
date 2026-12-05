@@ -19,11 +19,12 @@ Made on top of: `configurable-agent`.
   written only when the entry changed (or once a minute), entries older than a day dropped.
   gitlab-review and the code editor use it when it is under 2 minutes old for the same branch,
   and call GitLab themselves otherwise.
-- `my-main` uses `my-workspace-status` for its `status` block.
+- `my-main` replaces the 8px `work-bottom` spacer under the terminals with a 28px `status`
+  block showing `my-workspace-status` (Herdr's sheet layout has no footer).
 
 ## What it expects from Herdr's original
 
-- `layouts/main.json`: the `status` block's `"mod": "workspace-status"`.
+- `layouts/main.json`: the `work-bottom` row (`"size": { "px": 8 }`, no children).
 - `mods/workspace-status/main.js`: the class `WorkspaceStatus` with `hint(t)` and `render()`
   building the `h_flex` row (machine label, branch label, agents, spacer, palette). The patch
   rewrites `render()` and adds `init`, so a release that changes the footer means redoing the

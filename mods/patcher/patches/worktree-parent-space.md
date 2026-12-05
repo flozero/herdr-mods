@@ -24,13 +24,13 @@ Made on top of: `worktree-skills`.
   "app, top level". Opened outside a git repo, the dropdown says "choose a space".
 - `my-worktree`: New worktree no longer says "Then runs <setup> in the checkout" (the setup
   shows in its terminal); Remove worktree still says what teardown runs first.
-- `my-menu`: a worktree's space's right-click menu has **Move under…** when its repo has
+- `my-sheet-side` (`menus.js`, the space menu) and `my-menu`: a worktree's space's menu has **Move under…** when its repo has
   two main-checkout spaces or more on its machine (read where their first terminal is):
   the list, ✓ on the current parent, ← Back; a pick writes `worktree.parents` and the
   sidebar moves it. Dragging can't do it: `ordered()` puts a worktree back under its parent.
-- `my-spaces`: `ordered()` puts a worktree's space under its remembered parent while that
+- `my-sheet-side` (`spaces.js`): `ordered()` puts a worktree's space under its remembered parent while that
   one is open and still a main checkout of the same repo, else under the repo's first space
-  as before. `render()` forgets an entry once neither its parent nor a space on its folder
+  as before. `rows()` forgets an entry once neither its parent nor a space on its folder
   is open.
 
 The GitLab review (Open the review, Open in the Herdr editor, Ask the agent) writes `worktree.parents`
@@ -50,9 +50,12 @@ worktree added by hand) have no parent and go under the repo's first space.
   `this.space()` gives the space from `props().space`.
 - `mods/menu/main.js`: `checkout()`, `items(p, git)` with its `case "space":` list, `choose()`,
   `render()` reading `items(props(), this.git)`, `menuIcon()`.
-- `mods/spaces/main.js`: in `ordered()`, the `placed` set and the
-  `kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo)` loop; in `render()`,
-  `if (changed) setShared("space.colors", kept);` with `sp` and `ids` defined before it.
+- `mods/sheet-side/spaces.js`: in `ordered()`, the `placed` set and its loop over
+  `worktrees.get(r.g.repo)`; in `rows()`, the loop dropping `colors` of closed spaces, with
+  `sp` and `ids` defined before it; the space menu's popup height 300 (330 after).
+- `mods/sheet-side/menus.js`: the space menu's git check (`this.git = … ? "main" : "linked"`),
+  `spaceItems()`, its `command("Rename", …)` item and `function machinesFromSpaces()`
+  (`parentKey` and `parentsFor` go before it).
   A space's `folder` is the one passed to `space.new`.
 
 ## How to check it works

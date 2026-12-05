@@ -1,7 +1,8 @@
-diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-12-01 13:47:00
-+++ b/mods/menu/main.js	2026-12-01 13:47:00
-@@ -20,16 +20,38 @@
+diff --git a/mods/menu/main.js b/mods/menu/main.js
+index ac69cae..c17ae9a 100644
+--- a/mods/menu/main.js
++++ b/mods/menu/main.js
+@@ -20,16 +20,38 @@ function here() {
    return folder ? { folder, machine: shown.machine ?? "" } : {};
  }
  
@@ -43,7 +44,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    const tg = p.target ?? {};
    switch (p.tab) {
      case "pane": {
-@@ -71,8 +93,9 @@
+@@ -71,8 +93,9 @@ function items(p, git) {
      case "space":
        return [
          ["Rename", "space.rename", { id: tg.id }],
@@ -54,7 +55,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
          ["Close", "space.close", { id: tg.id }],
        ];
      default:
-@@ -88,7 +111,7 @@
+@@ -88,7 +111,7 @@ function items(p, git) {
  }
  
  function menuIcon(command, args) {
@@ -63,7 +64,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
    return `mods/workspace-chrome/${name}.svg`;
  }
  
-@@ -151,6 +174,8 @@
+@@ -151,6 +174,8 @@ export default class Menu extends View {
    init(_props, cx) {
      this.at = 0;
      this.git = null;
@@ -72,7 +73,7 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      this.handle = cx.focus_handle();
      this.handle.focus();
      const p = props();
-@@ -160,21 +185,28 @@
+@@ -160,21 +185,28 @@ export default class Menu extends View {
        cx.spawn(async (cx) => {
          this.git = await checkout(folder, space.machine).catch(() => null);
          cx.notify();
@@ -103,15 +104,95 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      return v_flex()
        .id("menu")
        .track_focus(this.handle)
-diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
---- a/mods/spaces/main.js	2026-12-01 13:47:00
-+++ b/mods/spaces/main.js	2026-12-01 13:47:00
-@@ -326,14 +326,22 @@
-     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
-     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
-+    // A worktree's space goes under the space New worktree was opened from (worktree.parents),
-+    // while that one is still a main checkout of its repo; else under the repo's first space.
+diff --git a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+index 0a55c6f..ee763e7 100644
+--- a/mods/sheet-side/menus.js
++++ b/mods/sheet-side/menus.js
+@@ -81,6 +81,10 @@ export class SidebarMenu {
+         if (top.code === 0 && common.code === 0) {
+           this.git = common.stdout.replace(/\n$/, "") === `${top.stdout.replace(/\n$/, "")}/.git` ? "main" : "linked";
+           cx.notify();
++          if (this.git === "linked") {
++            this.parents = await parentsFor(space, common.stdout.replace(/\n$/, "").replace(/\/\.git\/?$/, ""));
++            cx.notify();
++          }
+         }
+       } catch {}
+     });
+@@ -108,7 +112,21 @@ export class SidebarMenu {
+     ];
+   }
+ 
++  underItems() {
++    const space = spaces().find(s => s.id === this.options.space);
++    const now = space && (shared("worktree.parents") ?? {})[parentKey(space)];
++    const at = this.parents.some(c => c.id === now) ? now : this.parents[0]?.id;
++    return [
++      { label: "Back", icon: "chevron-left", action: () => { this.moving = false; this.at = 0; } },
++      ...this.parents.map(c => ({ label: c.label, icon: "git-branch", checked: c.id === at, action: () => {
++        closeOverlay(props().overlay);
++        if (space) setShared("worktree.parents", { ...(shared("worktree.parents") ?? {}), [parentKey(space)]: c.id });
++      } })),
++    ];
++  }
++
+   spaceItems() {
++    if (this.moving && this.parents) return this.underItems();
+     const { space: id } = this.options;
+     const command = (label, icon, name) => ({ label, icon, hint: formatShortcut(keys().find(b => b.section === "global"
+       && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos"), action: () => {
+@@ -123,6 +141,7 @@ export class SidebarMenu {
+     } });
+     return [
+       command("Rename", "square-pen", "space.rename"),
++      ...(this.git === "linked" && this.parents?.length > 1 ? [{ label: "Move under…", icon: "git-branch", action: () => { this.moving = true; this.at = 0; } }] : []),
+       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open"), { label: "Sync worktrees", icon: "git-branch", action: () => {
+         closeOverlay(props().overlay);
+         setShared("worktree-sync.request", { space: id, at: Date.now() });
+@@ -190,6 +209,26 @@ export class SidebarMenu {
+   }
+ }
+ 
++export const parentKey = (s) => JSON.stringify([s.machine ?? null, s.folder.replace(/\/+$/, "")]);
++
++async function parentsFor(space, main) {
++  const sp = spaces(), ps = panes();
++  const found = await Promise.all(sp.filter(s => s.id !== space.id && (s.machine ?? null) === (space.machine ?? null)).map(async s => {
++    const cwd = place(s, ps);
++    if (!cwd) return null;
++    try {
++      const [top, common] = await Promise.all([
++        exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on: s.machine }),
++        exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on: s.machine }),
++      ]);
++      const root = top.stdout.replace(/\n$/, "");
++      const isMain = top.code === 0 && common.code === 0 && common.stdout.replace(/\n$/, "") === `${root}/.git`;
++      return isMain && root === main ? { id: s.id, label: `${s.name} · space ${sp.indexOf(s) + 1}` } : null;
++    } catch { return null; }
++  }));
++  return found.filter(Boolean);
++}
++
+ function machinesFromSpaces() {
+   const result = new Map([[null, null]]);
+   for (const space of spaces()) {
+diff --git a/mods/sheet-side/spaces.js b/mods/sheet-side/spaces.js
+index ce8fab6..66cd13b 100644
+--- a/mods/sheet-side/spaces.js
++++ b/mods/sheet-side/spaces.js
+@@ -358,7 +358,7 @@ export class SpaceList {
+   }
+ 
+   menu(w) {
+-    openOverlay({ mod: "my-sheet-side", kind: "popup", width: 216, height: 300, props: { menu: "space", space: w.id } });
++    openOverlay({ mod: "my-sheet-side", kind: "popup", width: 216, height: 330, props: { menu: "space", space: w.id } });
+   }
+ 
+   orderingDue(now, ms) {
+@@ -384,14 +384,20 @@ export class SpaceList {
+       if (!worktrees.has(r.g.repo)) worktrees.set(r.g.repo, []);
+       worktrees.get(r.g.repo).push({ ...r, tree: true });
+     }
 +    const parents = shared("worktree.parents") ?? {};
 +    const first = new Map();
 +    for (const r of list) if (r.g && !r.g.linked && !first.has(r.g.repo)) first.set(r.g.repo, r.w.id);
@@ -124,30 +205,30 @@ diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
 -    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
      for (const r of list) {
        if (nested(r)) continue;
-       out.push({ ...r, tree: null });
+       out.push({ ...r, tree: false });
 -      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
 -      placed.add(r.g.repo);
--      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
+-      for (const k of worktrees.get(r.g.repo) ?? []) out.push(k);
 +      if (!r.g || r.g.linked) continue;
-+      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo && parentOf(k) === r.w.id);
-       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
++      for (const k of worktrees.get(r.g.repo) ?? []) if (parentOf(k) === r.w.id) out.push(k);
      }
      // Simulate the batch so later indexes include earlier moves. An attempted
-@@ -558,6 +566,11 @@
-       changed = true;
+     // write can lose a sync conflict: allow the echo to settle before retrying.
+@@ -624,6 +630,10 @@ export class SpaceList {
+         delete colors[id];
+         changed = true;
+       }
++      const parents = shared("worktree.parents") ?? {};
++      const folders = new Set(sp.map(p => JSON.stringify([p.machine ?? null, p.folder.replace(/\/+$/, "")])));
++      const live = Object.entries(parents).filter(([at, id]) => ids.has(id) || folders.has(at));
++      if (live.length !== Object.keys(parents).length) setShared("worktree.parents", Object.fromEntries(live));
      }
-     if (changed) setShared("space.colors", kept);
-+    // A worktree's parent is forgotten once neither it nor the worktree's space is open.
-+    const parents = shared("worktree.parents") ?? {};
-+    const folders = new Set(sp.map(p => JSON.stringify([p.machine ?? null, p.folder.replace(/\/+$/, "")])));
-+    const live = Object.entries(parents).filter(([at, id]) => ids.has(id) || folders.has(at));
-+    if (sp.length && live.length !== Object.keys(parents).length) setShared("worktree.parents", Object.fromEntries(live));
-     const list = this.grouped(t, collapsed);
-     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
-     const active = sp.find(p => p.active)?.id;
-diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-12-01 13:47:00
-+++ b/mods/worktree/main.js	2026-12-01 13:47:00
+     const counts = new Map(PALETTE.map(([token]) => [token, 0]));
+     for (const color of Object.values(colors)) if (counts.has(color)) counts.set(color, counts.get(color) + 1);
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 50abc8f..4187834 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
 @@ -2,7 +2,7 @@
  // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
  
@@ -157,7 +238,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
  
  // Where a space is now: its first terminal's live folder, else where it was made.
-@@ -233,6 +233,29 @@
+@@ -233,6 +233,29 @@ function claim(branch) {
    setShared("worktree-sync.claims", Object.fromEntries([...claims, [branch, now]]));
  }
  
@@ -187,7 +268,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  const NAMING = "Name a git branch after the deliverable this task asks for: what will exist or be changed when it is done. " +
    "Leave out how the work gets done (investigating, planning, testing, reviewing, asking first). " +
    "Start with the verb of the deliverable (create, add, fix, remove, rename, update...); never with a verb for a step (investigate, explore, plan, review, check). " +
-@@ -337,6 +360,9 @@
+@@ -337,6 +360,9 @@ export default class Worktree extends View {
      this.dirty = false;
      this.unpushed = [];
      this.locked = null;
@@ -197,7 +278,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      cx.spawn(async (cx) => {
        try {
          if (this.on) {
-@@ -350,6 +376,10 @@
+@@ -350,6 +376,10 @@ export default class Worktree extends View {
          this.folder = props()?.folder || place(this.space()) || this.userHome;
          // The repo is set last: Enter does nothing until the warnings it consents to are known.
          const repo = await repoOf(this.folder, this.on);
@@ -208,7 +289,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
          if (repo && !this.opening) this.worktrees = await worktreeSettings(repo, this.userHome, this.on, props().action !== "remove");
          if (repo && repo.linked && props().action === "remove" && this.worktrees.deleteBranch) this.branch = await branchOf(repo.top, this.on);
          if (repo && props().action === "remove") {
-@@ -360,6 +390,7 @@
+@@ -360,6 +390,7 @@ export default class Worktree extends View {
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
          if (repo && !this.opening && props().action !== "remove") this.loadSkills(repo, cx);
          this.repo = repo;
@@ -216,7 +297,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
          cx.notify();
          // The list (and with it the filter input) only mounts once loading is
          // done, so the keyboard must move there now — a focus call made while
-@@ -372,6 +403,43 @@
+@@ -372,6 +403,43 @@ export default class Worktree extends View {
      });
    }
  
@@ -260,7 +341,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    space() {
      const p = props() ?? {};
      return spaces().find((s) => s.id === p.space) ?? (p.folder ? { folder: p.folder, machine: p.machine ?? null, name: "" } : undefined);
-@@ -559,7 +627,9 @@
+@@ -559,7 +627,9 @@ export default class Worktree extends View {
      const agent = p.argv ?? (task ? this.worktrees.agent : undefined);
      const setup = this.scripts("setup");
      const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
@@ -270,7 +351,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      run("space.new", { name: this.spaceName.value().trim(), folder: path, machine: this.on ?? "", tab: p.tab, argv, task });
      return "";
    }
-@@ -574,7 +644,10 @@
+@@ -574,7 +644,10 @@ export default class Worktree extends View {
      this.close();
      const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
      if (s) run("space.select", { id: s.id });
@@ -282,7 +363,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    }
  
    async remove(cx) {
-@@ -629,6 +702,7 @@
+@@ -629,6 +702,7 @@ export default class Worktree extends View {
    }
  
    key(e, cx) {
@@ -290,7 +371,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      if (e.key === "escape") return this.close();
      if (e.key === "tab" && !this.opening && props()?.action !== "remove") {
        const order = [this.message, this.input, this.spaceName, this.prefix];
-@@ -734,7 +808,8 @@
+@@ -734,7 +808,8 @@ export default class Worktree extends View {
              : `A new space on a checkout in ${tilde(this.worktrees.dir, this.userHome)}/. A branch that exists is checked out; a new one starts from origin's default branch.`;
      const blocked = !r || (remove && !r.linked);
      const steps = this.worktrees?.[remove ? "teardown" : "setup"] ?? [];
@@ -300,7 +381,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
          : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
      const main = v_flex()
-@@ -742,7 +817,36 @@
+@@ -742,7 +817,36 @@ export default class Worktree extends View {
        .min_w(0)
        .h_full()
        .gap(10)
@@ -338,7 +419,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        .child(div().text_color(t.muted).child(detail))
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
-@@ -781,6 +885,8 @@
+@@ -781,6 +885,8 @@ export default class Worktree extends View {
        .id("worktree")
        .track_focus(this.handle)
        .on_key_down((e, cx) => this.key(e, cx))

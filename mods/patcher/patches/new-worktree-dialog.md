@@ -24,7 +24,7 @@ In `mods/worktree` → `my-worktree` (New worktree):
   `repoSpace: true` opens the repo's main checkout space first, so the worktree nests under it.
 - While it creates, the fields turn into plain text (greyed out) and the keyboard leaves them,
   so what Linear passed (or what was typed) can't be changed halfway.
-- `my-menu` and `my-new-menu` open New worktree 400px high to fit the fields.
+- `my-sheet-side` (the space menu), `my-menu` and `my-new-menu` open New worktree 400px high to fit the fields.
 
 ## What it expects from Herdr's original
 
@@ -41,6 +41,7 @@ In `mods/worktree` → `my-worktree` (New worktree):
   - `key(e, cx)` starting with `if (e.key === "escape") return this.close();`.
   - `render()`: the New text ending "a new one starts from here.", and the New input
     `.when(!remove && !blocked, (el) => el.child(Input.new(this.input) … .text_color(t.foreground), ), )`.
+- `mods/sheet-side/menus.js`: `worktree()`'s `...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),`.
 - `mods/menu/main.js`: `choose()`'s `{ width: 440, height: 260 }` for the worktree dialog.
 - `mods/new-menu/main.js`: New worktree's `openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 280, …`.
 

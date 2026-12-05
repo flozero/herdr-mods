@@ -10,7 +10,7 @@ Made on top of: `worktree-parent-space`.
 
 ## What it does
 
-- `my-spaces`: `row()` adds `stateDot(t, id, w.status, names)` after the git tail. `w.status` is
+- `my-sheet-side` (`spaces.js`): `row()` adds `stateDot(t, id, w.status, names)` after the git tail. `w.status` is
   the space's most urgent agent status (`spaces()`), so the dot follows the space, not a tab.
 - One mark per space, the most urgent: "Needs you" there and in the agents list, which says which
   agent. Its tooltip names the agents in that state, as the agents list names them (pane name,
@@ -22,7 +22,7 @@ Made on top of: `worktree-parent-space`.
 
 ## What it expects from Herdr's original
 
-- `mods/spaces/main.js`: the header comment's line ending in
+- `mods/sheet-side/spaces.js`: the header comment's line ending in
   `ahead/behind. Agent state lives in the agents list, not here. Click to`, the `herdr` import
   starting `import { spaces, machines, panes, run,`, `tone(t, status)`, and in `row()` the line
   `.child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),` closing the row's `h_flex`;
@@ -30,7 +30,7 @@ Made on top of: `worktree-parent-space`.
   `where` lines.
 - `herdr`: `agents()` with `space`, `status`, `pane_name`, `tab_name`, `title`; a space's
   `status` (blocked > done > working > idle, or null).
-- The agents list's marks (`mods/agents/main.js`, `status()`): the spinner
+- The agents list's marks (`mods/sheet-side/agents.js`, `mark()`): the spinner
   `mods/workspace-chrome/spinner.svg`, the "Needs you" badge, a 7px dot, a 7px ring. Change both
   together.
 

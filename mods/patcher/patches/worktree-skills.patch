@@ -1,7 +1,8 @@
-diff -ruN a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-30 10:27:20
-+++ b/mods/menu/main.js	2026-11-30 10:27:51
-@@ -120,7 +120,7 @@
+diff --git a/mods/menu/main.js b/mods/menu/main.js
+index cbeec32..ac69cae 100644
+--- a/mods/menu/main.js
++++ b/mods/menu/main.js
+@@ -167,7 +167,7 @@ export default class Menu extends View {
      const it = items(props(), this.git)[i];
      if (!it) return;
      closeOverlay(props()?.overlay);
@@ -10,10 +11,11 @@ diff -ruN a/mods/menu/main.js b/mods/menu/main.js
      else if (it[1] === "worktree-sync") setShared("worktree-sync.request", { space: it[2].space, at: Date.now() });
      else run(it[1], it[2]);
    }
-diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-11-30 10:27:20
-+++ b/mods/new-menu/main.js	2026-11-30 10:27:51
-@@ -77,7 +77,7 @@
+diff --git a/mods/new-menu/main.js b/mods/new-menu/main.js
+index 6f065e3..50b9176 100644
+--- a/mods/new-menu/main.js
++++ b/mods/new-menu/main.js
+@@ -112,7 +112,7 @@ export default class NewMenu extends View {
          .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
        .child(div().h(1).mx(4).my(5).bg(t.border))
        .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new", here()), shortcut("space.new")))
@@ -22,9 +24,23 @@ diff -ruN a/mods/new-menu/main.js b/mods/new-menu/main.js
        .child(this.row("worktree-open", svg("mods/workspace-chrome/branch.svg").size(14), "Open worktree\u2026", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)))
        .child(this.row("worktree-sync", svg("mods/workspace-chrome/branch.svg").size(14), "Sync worktrees", () => setShared("worktree-sync.request", { space: space?.id, at: Date.now() }), "", Boolean(space)));
    }
-diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-30 10:27:20
-+++ b/mods/worktree/main.js	2026-11-30 10:27:51
+diff --git a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+index 9e73e25..0a55c6f 100644
+--- a/mods/sheet-side/menus.js
++++ b/mods/sheet-side/menus.js
+@@ -118,7 +118,7 @@ export class SidebarMenu {
+     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
+       closeOverlay(props().overlay);
+       openOverlay({ mod: "my-worktree", kind: "dialog",
+-        ...(action === "open" ? { width: 560, height: 480 } : action === "new" ? { width: 440, height: 400 } : { width: 440, height: 260 }),
++        ...(action === "open" ? { width: 560, height: 480 } : action === "new" ? { width: 800, height: 560 } : { width: 440, height: 260 }),
+         props: { space: id, action } });
+     } });
+     return [
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 2d85708..50abc8f 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
 @@ -2,7 +2,7 @@
  // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
  
@@ -34,7 +50,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
  
  // Where a space is now: its first terminal's live folder, else where it was made.
-@@ -240,6 +240,64 @@
+@@ -240,6 +240,64 @@ const NAMING = "Name a git branch after the deliverable this task asks for: what
  const toSlug = (text) => (text.trim().split("\n").pop() ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
  import { checking } from "herdr";
  
@@ -99,7 +115,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  export default class Worktree extends View {
    init(_props, cx) {
      this.on = this.space()?.machine;
-@@ -254,13 +312,18 @@
+@@ -254,13 +312,18 @@ export default class Worktree extends View {
      this.inputFocused = this.opening || Boolean(props()?.branch);
      this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
      this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
@@ -121,7 +137,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        state.on("focus", (_e, cx) => { this.fieldFocus = field; cx.notify(); });
        state.on("blur", (_e, cx) => { if (this.fieldFocus === field) this.fieldFocus = ""; cx.notify(); });
      }
-@@ -295,6 +358,7 @@
+@@ -295,6 +358,7 @@ export default class Worktree extends View {
            this.locked = await lockOf(repo.top, this.on);
          }
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
@@ -129,7 +145,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
          this.repo = repo;
          cx.notify();
          // The list (and with it the filter input) only mounts once loading is
-@@ -302,7 +366,8 @@
+@@ -302,7 +366,8 @@ export default class Worktree extends View {
          // loading lands on nothing and the dialog stays keyboard-dead.
          this.handle.focus();
          if (props().action !== "remove") cx.timer.after(100, () => this.busy || this.first().focus());
@@ -139,7 +155,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        } catch (error) { this.repo = null; this.error = String(error); cx.notify(); }
      });
    }
-@@ -322,13 +387,74 @@
+@@ -322,11 +387,72 @@ export default class Worktree extends View {
        this.pending = true;
        return cx.notify();
      }
@@ -153,8 +169,8 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    first() {
 -    return this.opening || props()?.branch ? this.input : this.message;
 +    return this.opening || (props()?.branch && !props()?.ask) ? this.input : this.message;
-   }
- 
++  }
++
 +  loadSkills(repo, cx) {
 +    cx.spawn(async (cx) => {
 +      const saved = await readTextFile(SKILL_PREFIX).catch(() => null);
@@ -211,12 +227,10 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
 +          .children(shown.filter((x) => !x.invocable).map(row)))
 +        .child(Scrollbar.vertical("skills-list").absolute().inset_0()))
 +      .child(div().text_size(11).text_color(t.dim).child("click: writes it in the message"));
-+  }
-+
-   typedBranch() {
-     return Boolean(this.text.trim()) && this.text !== this.auto;
    }
-@@ -429,7 +555,7 @@
+ 
+   typedBranch() {
+@@ -429,7 +555,7 @@ export default class Worktree extends View {
      const r = await git(this.repo.top, add, this.on, 600_000);
      if (!r.ok) return r.err || "git worktree add failed.";
      const p = props();
@@ -225,7 +239,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
      const agent = p.argv ?? (task ? this.worktrees.agent : undefined);
      const setup = this.scripts("setup");
      const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
-@@ -505,8 +631,8 @@
+@@ -505,8 +631,8 @@ export default class Worktree extends View {
    key(e, cx) {
      if (e.key === "escape") return this.close();
      if (e.key === "tab" && !this.opening && props()?.action !== "remove") {
@@ -236,7 +250,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        order[(at + (e.modifiers?.shift ? order.length - 1 : 1) + order.length) % order.length].focus();
        cx.stop_propagation();
        return;
-@@ -520,6 +646,7 @@
+@@ -520,6 +646,7 @@ export default class Worktree extends View {
        return cx.notify();
      }
      if (e.key === "enter" && props()?.action === "remove") return this.go(cx);
@@ -244,7 +258,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
    }
  
    renderOpen(t) {
-@@ -610,15 +737,11 @@
+@@ -610,15 +737,11 @@ export default class Worktree extends View {
      const runs = !r || blocked || !steps.length ? ""
        : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
          : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
@@ -264,7 +278,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
        .child(div().font_semibold().text_color(t.foreground).child(title))
        .child(div().text_color(t.muted).child(detail))
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
-@@ -626,7 +749,9 @@
+@@ -626,7 +749,9 @@ export default class Worktree extends View {
        .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
        .when(remove && this.locked !== null, (el) => el.child(div().text_color(t.blocked).child(`It's locked${lockedBy(this.locked)}: removing it overrides the lock.`)))
        .when(!remove && !blocked, (el) =>
@@ -275,7 +289,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
            Input.new(this.input)
              .h(32)
              .px(10)
-@@ -650,7 +775,19 @@
+@@ -650,7 +775,19 @@ export default class Worktree extends View {
            .text_color(t.dim)
            .gap(6)
            .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))

@@ -23,7 +23,7 @@ In `mods/worktree` → `my-worktree` (New worktree):
   instead of creating at once. `message` and `task` (Linear's or Sentry's issue) show in the
   message under an empty first line, where the cursor is: what is sent is what the field shows.
 - While it creates, the message and the prefix are plain text too, and the skills don't click.
-- `my-menu`, `my-new-menu` and `worktree-new` open New worktree at 800×560.
+- `my-sheet-side` (the space menu), `my-menu`, `my-new-menu` and `worktree-new` open New worktree at 800×560.
 
 ## What it expects from the patched copy
 
@@ -32,7 +32,7 @@ In `mods/worktree` → `my-worktree` (New worktree):
   `if (repo && this.opening) this.list = …`, `if (props().branch) await this.work(cx);`, `first()`,
   `go()`'s `cx.spawn(async (cx) => this.work(cx));`, `create()`'s `const task = …`, `key()`'s Tab
   order and its remove Enter, and `render()`'s root `v_flex()` (now the left column), message field, naming line and footer.
-- `mods/menu/main.js`: `it[2].action === "new" ? { width: 440, height: 400 }`.
+- `mods/sheet-side/menus.js` and `mods/menu/main.js`: `action === "new" ? { width: 440, height: 400 }`.
 - `mods/new-menu/main.js`: New worktree's `width: 460, height: 400`.
 
 ## How to check it works

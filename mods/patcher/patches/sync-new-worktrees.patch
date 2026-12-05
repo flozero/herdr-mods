@@ -1,9 +1,10 @@
-diff -ruN a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-11-24 09:45:07
-+++ b/layouts/main.json	2026-11-24 09:45:20
-@@ -16,7 +16,8 @@
-     "color": "border"
-   },
+diff --git a/layouts/main.json b/layouts/main.json
+index 6feb449..1b751d4 100644
+--- a/layouts/main.json
++++ b/layouts/main.json
+@@ -215,7 +215,8 @@
+     18
+   ],
    "floating": [
 -    { "id": "patcher", "content": { "mod": "patcher" }, "edge": "bottom", "align": "end" }
 +    { "id": "patcher", "content": { "mod": "patcher" }, "edge": "bottom", "align": "end" },
@@ -11,10 +12,11 @@ diff -ruN a/layouts/main.json b/layouts/main.json
    ],
    "children": [
      {
-diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-24 09:45:07
-+++ b/mods/worktree/main.js	2026-11-24 09:45:20
-@@ -122,6 +122,14 @@
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 82fa367..f636a44 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
+@@ -122,6 +122,14 @@ async function repoOf(folder, on) {
    return { top: top.out, main, name, linked: main !== top.out };
  }
  
@@ -29,7 +31,7 @@ diff -ruN a/mods/worktree/main.js b/mods/worktree/main.js
  export default class Worktree extends View {
    init(_props, cx) {
      this.on = this.space()?.machine;
-@@ -194,6 +202,7 @@
+@@ -194,6 +202,7 @@ export default class Worktree extends View {
      this.busy = true;
      this.error = "";
      cx.notify();
