@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { cleanPath, movedPath, folderFor, isPatch, patchHighlights, PATCH_COLORS } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/files.js"));
+const { cleanPath, movedPath, folderFor, isPatch, patchHighlights, PATCH_COLORS, splitLine } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/files.js"));
 
 test("a typed path is cleaned, and can't leave the repository", () => {
   assert.equal(cleanPath(" ./src//a.js "), "src/a.js");
@@ -29,4 +29,12 @@ test("a patch colours its added, deleted, hunk and header lines", () => {
   const text = ["diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1,2 +1,2 @@", " same", "-old", "+new"].join("\n");
   const colors = patchHighlights(text).map((h) => [h.range.start.line, h.color]);
   assert.deepEqual(colors, [[0, PATCH_COLORS.head], [1, PATCH_COLORS.head], [2, PATCH_COLORS.head], [3, PATCH_COLORS.hunk], [5, PATCH_COLORS.del], [6, PATCH_COLORS.add]]);
+});
+
+test("a path typed with :line (and :column) opens there, from the repository or its absolute path", () => {
+  assert.deepEqual(splitLine("pyro/saturn/pipelines/materialization/search.py:221"), { path: "pyro/saturn/pipelines/materialization/search.py", line: 221, character: null });
+  assert.deepEqual(splitLine("a/b.ts:3:7"), { path: "a/b.ts", line: 3, character: 7 });
+  assert.deepEqual(splitLine("/r/a/b.ts:3:", "/r"), { path: "a/b.ts", line: 3, character: null });
+  assert.deepEqual(splitLine("search"), { path: "search", line: null, character: null });
+  assert.deepEqual(splitLine(":12"), { path: ":12", line: null, character: null });
 });

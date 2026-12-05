@@ -36,3 +36,11 @@ test("a language's own grammar wins, and any other file keeps its extension", ()
   assert.equal(syntax("README.md"), "md");
   assert.equal(syntax("docker-compose.yml"), "yml");
 });
+
+test("pip's requirements files are coloured as shell, another .in as the file it makes", () => {
+  for (const name of ["requirements.in", "requirements.txt", "requirements-dev.in", "dev-requirements.txt", "REQUIREMENTS.IN"]) assert.equal(syntax(name), "bash", name);
+  assert.equal(syntax("Makefile.in"), "makefile");
+  assert.equal(syntax("setup.py.in"), "py");
+  assert.equal(syntax("config.toml.in"), "toml");
+  assert.equal(syntax("notes.txt"), "txt");
+});

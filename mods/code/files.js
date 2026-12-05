@@ -26,6 +26,14 @@ export function folderFor(row) {
   return at < 0 ? "" : row.path.slice(0, at);
 }
 
+export function splitLine(input, root = "") {
+  let text = String(input ?? "").trim();
+  if (root && text.startsWith(`${root}/`)) text = text.slice(root.length + 1);
+  const match = /^(.*?):(\d+)(?::(\d+))?:?$/.exec(text);
+  if (!match || !match[1]) return { path: text, line: null, character: null };
+  return { path: match[1], line: Number(match[2]), character: match[3] ? Number(match[3]) : null };
+}
+
 const PATCH_EXTENSIONS = new Set(["patch", "diff", "rej"]);
 export const isPatch = (path) => PATCH_EXTENSIONS.has((/\.([^./]+)$/.exec(path)?.[1] ?? "").toLowerCase());
 

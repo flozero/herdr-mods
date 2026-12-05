@@ -65,12 +65,6 @@ export function threadsMessage({ iid, branch }, threads, files) {
   return [head, ...parts].join("\n\n");
 }
 
-const STAMP = 'cd "$1" || exit 1; git rev-parse HEAD; git rev-parse -q --verify "refs/remotes/origin/$(git branch --show-current)"; git diff HEAD --no-color --no-ext-diff | cksum; git ls-files -o --exclude-standard -z | xargs -0 stat -f "%m %z %N"';
-
-export async function worktreeStamp(exec, top) {
-  return (await exec("sh", ["-c", STAMP, "sh", top])).stdout;
-}
-
 // The patch with a/ and b/ whatever the person's git config says (diff.mnemonicPrefix gives c/, i/, w/; diff.noprefix none):
 // the paths are read from these prefixes.
 const PREFIX = ["--src-prefix=a/", "--dst-prefix=b/"];
@@ -123,40 +117,41 @@ export async function commitDiff(exec, top, sha, { max = 400000 } = {}) {
   return { sha: full, author, when, message: message.join("\n").trim(), files: splitGitDiff(start < 0 ? "" : shown.stdout.slice(start)).map(withRows(max)) };
 }
 
-export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max = 400000, base = null } = {}) {
+// `fetch: false` (a file saved, an agent's edit) reads only the repository: no fetch, so it takes a few git commands, not the network.
+export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max = 400000, base = null, fetch = true } = {}) {
   const git = (args) => exec("git", ["-C", top, ...args]);
   const names = async (args) => new Set((await git(["diff", "--name-only", "--no-ext-diff", "-M", ...args])).stdout.split("\n").filter(Boolean));
-  const branch = (await git(["branch", "--show-current"])).stdout.trim() || "HEAD";
-  const head = await git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  const [branched, head, born] = await Promise.all([
+    git(["branch", "--show-current"]),
+    git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
+    git(["rev-parse", "--verify", "--quiet", "HEAD"]).then((x) => x.code === 0),
+  ]);
+  const branch = branched.stdout.trim() || "HEAD";
   const stacked = base && `origin/${base}` !== head.stdout.trim() ? `origin/${base}` : null;
-  if (stacked) await git(["fetch", "--quiet", "origin", base]);
+  // The branch's own fetch only moves origin/<branch> (pushed, ahead, behind): it runs beside the diff.
+  const fetched = fetch && branch !== "HEAD" ? git(["fetch", "--quiet", "origin", branch]) : null;
+  if (fetch && stacked) await git(["fetch", "--quiet", "origin", base]);
   const target = stacked && (await git(["rev-parse", "--verify", "--quiet", stacked])).code === 0 ? stacked : head.code === 0 ? head.stdout.trim() : "origin/main";
-  if (branch !== "HEAD") await git(["fetch", "--quiet", "origin", branch]);
-  const stamp = await worktreeStamp(exec, top);
   // A repository with no commit yet has no HEAD: everything is a change against the empty tree.
-  const born = (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
   const tip = born ? "HEAD" : (await git(["hash-object", "-t", "tree", "/dev/null"])).stdout.trim();
   const mb = born ? await git(["merge-base", "HEAD", target]) : { code: 1 };
   const fork = mb.code === 0 ? mb.stdout.trim() : null;
-  const { files: parsed, untracked } = await diffFiles(git, fork ?? tip, { maxUntracked, max });
+  const [{ files: parsed, untracked }, changed] = await Promise.all([diffFiles(git, fork ?? tip, { maxUntracked, max }), names([tip])]);
+  await fetched;
   const count = async (range) => Number((await git(["rev-list", "--count", range])).stdout.trim()) || 0;
   const upstream = `origin/${branch}`;
   const pushed = branch !== "HEAD" && (await git(["rev-parse", "--verify", "--quiet", upstream])).code === 0;
   const shared = pushed ? (await git(["merge-base", "HEAD", upstream])).stdout.trim() || fork : fork;
-  const [onRemote, committed, changed] = await Promise.all([
+  const [onRemote, committed, ahead, behind] = await Promise.all([
     pushed && fork && shared !== fork ? names([fork, shared]) : new Set(),
     shared ? names([shared, "HEAD"]) : new Set(),
-    names([tip]),
+    pushed ? count(`${upstream}..HEAD`) : fork ? count(`${fork}..HEAD`) : 0,
+    pushed ? count(`HEAD..${upstream}`) : 0,
   ]);
   for (const path of untracked) changed.add(path);
   const files = parsed.map((f) => ({ ...f, state: { uncommitted: changed.has(f.new_path), committed: committed.has(f.new_path), pushed: onRemote.has(f.new_path) } }));
-  const status = {
-    pushed,
-    ahead: pushed ? await count(`${upstream}..HEAD`) : fork ? await count(`${fork}..HEAD`) : 0,
-    behind: pushed ? await count(`HEAD..${upstream}`) : 0,
-    dirty: (await git(["status", "--porcelain"])).stdout.split("\n").filter(Boolean).length,
-  };
-  return { branch, base: target, fork, files, status, stamp };
+  // The files changed in the working tree, untracked ones included (what `git status --porcelain` counts, without its second scan).
+  return { branch, base: target, fork, files, status: { pushed, ahead, behind, dirty: changed.size } };
 }
 
 export function draftsQuestion({ iid }, drafts, files, threads = []) {

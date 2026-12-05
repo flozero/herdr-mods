@@ -7,7 +7,7 @@ import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
 import { filterShortcuts } from "./shortcuts.js";
 import { deleteLines, cutLines, moveLines, duplicateLines } from "./lines.js";
-import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights } from "./files.js";
+import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
 import { lineDiff, suggestionFrom } from "./review/diff.js";
 import { findReview, publishReview, reviewThreads, replyThread, resolveThread } from "./review/forge.js";
@@ -59,6 +59,21 @@ const ownHistoryEditor = (options) => {
     return EditorState.new({ ...options, history: false });
   } catch {
     return EditorState.new(options);
+  }
+};
+
+// Herdr reads and writes text files up to 1 MiB. A larger one (a lock file) is read with cat, as exec gives up to 8 MiB, and opens
+// read only: it couldn't be saved.
+const READ_LIMIT = 1024 * 1024;
+const isLarge = (text) => text.length > READ_LIMIT;
+const readText = async (path) => {
+  try {
+    return await readTextFile(path);
+  } catch (error) {
+    if (!/exceeds/i.test(String(error?.message ?? error))) throw error;
+    const shown = await exec("cat", ["--", path]);
+    if (shown.code !== 0) throw new Error(shown.stderr.trim() || `cat exited with ${shown.code}`);
+    return shown.stdout;
   }
 };
 
@@ -225,6 +240,11 @@ const SERVERS = {
 const NPM_SERVERS = [...new Set([...Object.values(SERVERS).map((spec) => spec.package), "@vue/typescript-plugin"])].filter(Boolean);
 
 const TSSERVER_MEMORY_MB = 8192;
+
+const CENTER_DELAY_MS = 30;
+const CENTER_MEASURE_LINES = 10;
+const FALLBACK_LINE_PX = 21;
+const FALLBACK_EDITOR_PX = 700;
 
 const typescriptSettings = () => ({
   vtsls: {
@@ -685,7 +705,8 @@ export default class Code extends View {
     });
     this.finder.on("submit", () => {
       const index = this.search.results[this.finderAt];
-      if (index !== undefined) this.open(this.files[index], null);
+      const { line, character } = splitLine(this.finder.value(), this.root);
+      if (index !== undefined) this.open(this.files[index], line ? { line: line - 1, character: character ? character - 1 : 0 } : null);
     });
     this.finder.on("focus", () => { this.finderFocus = true; });
     this.finder.on("blur", () => { this.finderFocus = false; });
@@ -713,7 +734,7 @@ export default class Code extends View {
       const agent = Array.isArray(this.config.agent) && this.config.agent.length ? this.config.agent : ["claude"];
       this.agentName = this.config.agentName ?? agentLabel(agent[0]);
       this.agent = new AgentSession(this.root, agent, (ms) => this.cx.sleep(ms));
-      this.loadChanges();
+      this.loadChanges({ remote: true });
       if (props()?.path) {
         await this.open(props().path, props().line ? { line: props().line - 1, character: 0 } : null);
         if (props().preview && this.current && isMarkdown(this.current.path)) this.current.preview = true;
@@ -1019,7 +1040,7 @@ export default class Code extends View {
   async reloadFromDisk(paths) {
     for (const document of this.documents.values()) {
       if (paths && !paths.has(document.path)) continue;
-      const text = await readTextFile(document.path).catch(() => null);
+      const text = await readText(document.path).catch(() => null);
       if (document.gone) {
         if (text !== null) await this.reopenGone(document);
         continue;
@@ -1039,25 +1060,40 @@ export default class Code extends View {
     this.redraw();
   }
 
-  async loadChanges() {
+  // `remote`: also fetch the branch and ask the forge for its merge request and threads (on opening, ↻, a new branch). A file
+  // saved or written by an agent only reads the repository again, which takes a few git commands instead of seconds of network.
+  async loadChanges({ remote = false } = {}) {
     if (this.isRepo === false) return;
     if (this.changesLoading) {
       this.changesAgain = true;
+      this.changesRemote ||= remote;
       return;
     }
     this.changesLoading = true;
     this.redraw();
     try {
-      let changes = await branchDiff(exec, this.root, { base: this.review?.target ?? null });
-      this.review = await findReview(this.root, changes.branch).catch(() => null);
-      if (this.review?.target && changes.base !== `origin/${this.review.target}`) {
-        const stacked = await branchDiff(exec, this.root, { base: this.review.target });
-        if (stacked.base === `origin/${this.review.target}`) changes = stacked;
+      const branch = this.changes?.branch;
+      const fetch = remote || !this.changes;
+      let changes;
+      [changes, this.working] = await Promise.all([
+        branchDiff(exec, this.root, { base: this.review?.target ?? null, fetch }),
+        workingDiff(exec, this.root),
+      ]);
+      const online = fetch || changes.branch !== branch;
+      if (!online) {
+        this.changes = changes;
+        this.applyScope();
+      } else {
+        this.review = await findReview(this.root, changes.branch).catch(() => null);
+        if (this.review?.target && changes.base !== `origin/${this.review.target}`) {
+          const stacked = await branchDiff(exec, this.root, { base: this.review.target });
+          if (stacked.base === `origin/${this.review.target}`) changes = stacked;
+        }
+        this.changes = changes;
+        this.applyScope();
+        this.redraw();
+        await this.loadThreads();
       }
-      this.changes = changes;
-      this.working = await workingDiff(exec, this.root);
-      await this.loadThreads();
-      this.applyScope();
       if (this.graph) this.loadGraph();
     } catch (error) {
       this.message = `Changes: ${String(error?.message ?? error).split("\n")[0]}`;
@@ -1065,8 +1101,10 @@ export default class Code extends View {
     this.changesLoading = false;
     this.redraw();
     if (this.changesAgain) {
+      const again = { remote: this.changesRemote };
       this.changesAgain = false;
-      this.loadChanges();
+      this.changesRemote = false;
+      this.loadChanges(again);
     }
   }
 
@@ -1287,7 +1325,7 @@ export default class Code extends View {
     }
     const value = out.join("\n");
     if (!document.diff) {
-      const state = ownHistoryEditor({ language: syntaxOf(basename(document.path), extensionOf(document.path), document.language), value, font_family: MONO, folding: !split });
+      const state = ownHistoryEditor({ language: syntaxOf(basename(document.path), extensionOf(document.path), document.language), value, font_family: MONO, folding: !split, ...(document.large ? { readonly: true } : {}) });
       document.diff = { state, value, deleted: out.filter(isVirtual) };
       state.on("change", () => this.queueDiffSync(document));
       this.trackTyping(document, state);
@@ -1436,9 +1474,22 @@ export default class Code extends View {
     const target = step > 0 ? starts.find((start) => start > line) ?? starts[0] : starts.findLast((start) => start < line) ?? starts.at(-1);
     const offset = offsetOf(text, { line: target, character: 0 });
     diff.state.set_selected_range({ start: offset, end: offset });
+    this.centerOn(diff.state, target);
     diff.state.focus();
     this.message = `Change ${starts.indexOf(target) + 1}/${starts.length}`;
     this.redraw();
+  }
+
+  centerOn(state, line) {
+    const place = () => {
+      const first = state.first_visible_line();
+      const top = state.scroll_top();
+      if (first >= CENTER_MEASURE_LINES && top > 0) this.lineHeight = Math.min(this.lineHeight ?? Infinity, top / first);
+      const lineHeight = this.lineHeight ?? FALLBACK_LINE_PX * herdrZoom();
+      const height = this.editorHeight ?? FALLBACK_EDITOR_PX * herdrZoom();
+      state.set_scroll_top(Math.max(0, (line + 0.5) * lineHeight - height / 2));
+    };
+    this.cx.timer.after(CENTER_DELAY_MS, place);
   }
 
   queueDiffSync(document) {
@@ -1953,7 +2004,7 @@ export default class Code extends View {
   }
 
   refreshSearch() {
-    const query = this.finder.value().trim().toLowerCase();
+    const query = splitLine(this.finder.value(), this.root).path.toLowerCase();
     const previous = this.search;
     // The highlighted result starts again at the top with a new query, and stays where it is when only the list of files changes.
     if (query !== this.finderQuery) {
@@ -1970,7 +2021,8 @@ export default class Code extends View {
       const score = fuzzyScore(this.lowered[index], query);
       if (score !== null) scored.push({ index, score });
     }
-    scored.sort((a, b) => a.score - b.score);
+    const exactness = (index) => (this.lowered[index] === query ? 2 : this.lowered[index].endsWith(`/${query}`) ? 1 : 0);
+    scored.sort((a, b) => exactness(b.index) - exactness(a.index) || a.score - b.score);
     this.search = {
       query,
       candidates: scored.map(({ index }) => index),
@@ -1992,7 +2044,7 @@ export default class Code extends View {
     const absolute = this.absolute(file.old_path);
     const open = this.documents.get(absolute);
     if (open) return this.open(absolute, null);
-    if (await readTextFile(absolute).then((text) => text !== null).catch(() => false)) return this.open(absolute, null);
+    if (await readText(absolute).then((text) => text !== null).catch(() => false)) return this.open(absolute, null);
     const changes = this.shownChanges();
     const source = changes?.fork ?? "HEAD";
     const shown = await exec("git", ["-C", this.root, "show", `${source}:${file.old_path}`]);
@@ -2034,7 +2086,7 @@ export default class Code extends View {
     const index = this.tabs.indexOf(document.path);
     const wasCurrent = this.current === document;
     this.forgetDocument(document);
-    const text = await readTextFile(document.path).catch(() => null);
+    const text = await readText(document.path).catch(() => null);
     if (text === null) return this.redraw();
     const fresh = this.documents.get(document.path) ?? this.createDocument(document.path, text);
     this.documents.set(document.path, fresh);
@@ -2274,7 +2326,7 @@ export default class Code extends View {
     const absolute = this.absolute(path);
     let document = this.documents.get(absolute);
     if (!document) {
-      const text = await readTextFile(absolute).catch(() => null);
+      const text = await readText(absolute).catch(() => null);
       if (text === null) {
         this.message = `Cannot read ${this.relative(absolute)}`;
         this.redraw();
@@ -2301,6 +2353,7 @@ export default class Code extends View {
       const start = offsetOf(text, selection.start ?? selection);
       const end = selection.end ? offsetOf(text, selection.end) : start;
       this.selectReal(document, { start, end });
+      this.centerOn(this.activeState(document), this.diffVisible(document) ? this.diffLineOf(document, selection.start?.line ?? selection.line) : selection.start?.line ?? selection.line);
     }
     this.focusActive(document);
     this.redraw();
@@ -2855,8 +2908,9 @@ export default class Code extends View {
   createDocument(path, text) {
     const extension = extensionOf(path);
     const language = languageOf(path, text);
-    const state = ownHistoryEditor({ language: syntaxOf(basename(path), extension, language), value: text, font_family: MONO });
-    const document = { path, uri: fileUri(path), state, saved: text, dirty: false, version: 1, diagnostics: [], diagnosticsBy: new Map(), language, preview: false, previewLine: null };
+    const large = isLarge(text);
+    const state = ownHistoryEditor({ language: syntaxOf(basename(path), extension, language), value: text, font_family: MONO, ...(large ? { readonly: true } : {}) });
+    const document = { path, uri: fileUri(path), state, saved: text, dirty: false, version: 1, diagnostics: [], diagnosticsBy: new Map(), language, preview: false, previewLine: null, large };
     this.resetHistory(document);
     this.trackTyping(document, state);
     state.on("change", () => {
@@ -3433,7 +3487,7 @@ export default class Code extends View {
       .child(this.modeButton(t, "graph", "Graph"))
       .child(div().flex_1())
       .when(this.mode === "changes" || this.mode === "graph", (el) => el.child(div().id("changes-refresh").px(6).rounded(4).text_size(12).text_color(t.dim)
-        .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => this.loadChanges())
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => this.loadChanges({ remote: true }))
         .child(this.changesLoading || this.graphLoading ? "…" : "↻")));
     const side = v_flex().relative().w(this.sideWidth).flex_none().min_h(0).min_w(0).overflow_hidden().border_r(1).border_color(t.border)
       .child(div().id("side-resize").absolute().top(0).bottom(0).right(0).w(5).cursor_col_resize().hover((s) => s.bg(t.accent))
@@ -3716,6 +3770,7 @@ export default class Code extends View {
           .when(this.copiedPath === document.path, (el) => el.text_color(CHANGE_COLORS.added))
           .on_mouse_down("left", stop).on_click((_e, cx) => this.copyPath(document, cx))
           .child(this.copiedPath === document.path ? "✓ copied" : "⧉ copy"))
+        .when(Boolean(document.large) && !document.gone, (el) => el.child(div().flex_none().child("over 1 MiB · read only")))
         .when(Boolean(document.gone), (el) => el
           .child(div().flex_none().text_color(CHANGE_COLORS.deleted).child("deleted · read only"))
           .child(div().id("restore-file").flex_none().px(5).rounded(4).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -3749,7 +3804,10 @@ export default class Code extends View {
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch()
         .child(div().flex().flex_col().flex_1().min_h(0).min_w(0)
           .on_mouse_up("right", () => this.cx.timer.after(0, () => this.findReferences()))
-          .on_mouse_move((e) => { this.pointerModifiers = e.modifiers; })
+          .on_mouse_move((e) => {
+            this.pointerModifiers = e.modifiers;
+            if (e.bounds?.height > 0) this.editorHeight = e.bounds.height;
+          })
           .on_mouse_down("left", (e) => { this.pointerModifiers = e.modifiers; })
           .on_mouse_up("left", (e) => {
             this.pointerModifiers = e.modifiers;

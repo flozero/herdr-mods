@@ -18,7 +18,7 @@ In the changes, **Uncommitted** shows only what isn't committed yet (against `HE
 
 Search has two tabs. **Text** is the search above. **Symbol** works through the language servers: it takes the symbol under the cursor (`At cursor` takes it again) and lists its real uses, not the same word in a string or another scope; `Rename` renames all of them. Type another name to find a symbol of the project, and click one to use it. A file that had no unsaved edits is saved after its replacement; one that had keeps them unsaved.
 
-Files changed on disk (by an agent, say) reload in the editor when they have no unsaved edits, and the changes refresh.
+Files changed on disk (by an agent, say) reload in the editor when they have no unsaved edits, and the changes refresh from the repository alone; the branch is fetched and the merge request and its threads read again on opening, on a new branch and with `↻`.
 
 A Markdown file (`.md`, `.markdown`, `.mdx`) has a **◧ preview** button beside **⧉ copy** (or `ctrl-shift-v`): the rendered file opens at the right of the editor and follows what you type, unsaved edits included, and where you scroll: the line at the top of the editor is at the top of the preview (that needs the fork's `first_visible_line` and `scroll_to_line`; on a stock Herdr the preview scrolls on its own). A launcher can open it that way with `props` `{ "path": …, "line": …, "preview": true }`. Web links open in the browser, links to other files of the repository in the editor. Each tab keeps its own preview open or closed.
 
@@ -35,7 +35,7 @@ From `keys/code.json` and `keys/code.linux.json`. On Linux, Herdr's keys that th
 
 | Key | |
 | --- | --- |
-| `ctrl-p` | find a file (`↓` `↑` move in the results, `⏎` opens the highlighted one; the keyboard stays in the field, so the search can still be edited; `ctrl-p` again goes back to the code) |
+| `ctrl-p` | find a file (`↓` `↑` move in the results, `⏎` opens the highlighted one; the keyboard stays in the field, so the search can still be edited; `path:line` or `path:line:column` opens there, and a path that ends a file's path, like Python's `pyro/saturn/…/search.py:221` for `pyro/pyro/saturn/…`, comes first; `ctrl-p` again goes back to the code) |
 | `cmd-shift-f`, `ctrl-shift-f` | find and replace in the project (Search; the key again goes back to the code, the search staying open) |
 | `cmd-f`, `ctrl-f` | find in the file (`⏎` next, `⇧⏎` previous, `Esc` close; the key again goes back to the code, the bar staying open) |
 | `ctrl-b` | show or hide the sidebar |
@@ -60,7 +60,7 @@ From `keys/code.json` and `keys/code.linux.json`. On Linux, Herdr's keys that th
 | `shift-f12`, right click, `ctrl-click` (macOS), `ctrl-cmd-click` (ctrl + Super + click on Linux, where Super alone moves the window on Omarchy and `ctrl-click` is go to definition) | show where it is used (click a line to go there, `Esc` closes) |
 | `ctrl--` | go back to the previous file or place |
 | `ctrl-=`, `ctrl-+` | go forward again |
-| `ctrl-alt-down`, `ctrl-alt-up` | next, previous change in the file |
+| `ctrl-alt-down`, `ctrl-alt-up` | next, previous change in the file, put in the middle of the editor |
 | `ctrl-alt-s` | split or stacked diff: the old version on the left, read only, scrolling with the editor on the right (needs a Herdr with `set_scroll_top`) |
 | `ctrl-alt-[` | fold or unfold the block under the cursor (the arrows in the gutter do it too; no folding in the split) |
 | `ctrl-alt-m` | show or hide the MR comments in the code (`ctrl-k` on one replies) |
@@ -94,7 +94,8 @@ The line keys work in the editor only: with the keyboard in another field (the f
 - Rust: `.rs` files go to `rust-analyzer` (the one of the repository's toolchain, added with `rustup component add rust-analyzer rust-src` on first use), on the closest `Cargo.toml`. A completion of a name not imported yet adds its `use` (rust-analyzer's, on resolve). Each save checks the crate with `cargo clippy` (`cargo check` without Clippy) and shows its warnings. Its semantic colours go over the grammar's: types, functions and macros, enum variants and constants, `self`, attributes (needs the fork's `refresh_semantic_tokens`).
 - TOML: `.toml` files go to [Tombi](https://tombi-toml.github.io/tombi/) (completion, hover, errors, and the schemas of `Cargo.toml`, `pyproject.toml` and the other known files), installed with the npm servers.
 - Shell: `.sh`, `.bash`, `.zsh` and any script with a shebang go to `bash-language-server` (completion, hover, definition). Its errors and warnings (`$var` without quotes, a variable never set, …) come from [ShellCheck](https://www.shellcheck.net): the one on your `PATH`, else release 0.11.0, downloaded on first use into `~/.cache/herdr-code/servers/bin` and checked against a pinned checksum. Without ShellCheck you get completion and no errors; a `servers.bash` entry runs your own server instead.
-- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON, `.toml`, `Cargo.lock`, `uv.lock`, `poetry.lock` and `Pipfile` as TOML (tables, keys, values), and a `.patch`, `.diff` or `.rej` gets its added, deleted and `@@` lines on green, red and blue. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
+- A file over 1 MiB (a lock file) opens read only: Herdr reads and writes files up to 1 MiB, so the mod reads it with `cat` and can't save it.
+- Colours: the editor's grammars colour a file by its name, then its extension: `.env`, `.env.*`, `*.env` and `.envrc` as shell (names, comments, quotes), `.jsonc` and `.json5` as JSON, `.toml`, `Cargo.lock`, `uv.lock`, `poetry.lock` and `Pipfile` as TOML (tables, keys, values), pip's `requirements*.in` and `requirements*.txt` as shell (comments, `-r`), another `.in` as the file it makes (`Makefile.in`, `setup.py.in`), and a `.patch`, `.diff` or `.rej` gets its added, deleted and `@@` lines on green, red and blue. Functions, HTML tags and attributes, object keys and JSON keys, and `{{ … }}` in a template (as JavaScript) have colours of their own. That needs the fork above; a stock Herdr keeps its own.
 
 ## Security
 
