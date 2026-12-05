@@ -7,10 +7,21 @@ const BRANCH = "Review · ";
 const ROW_H = 36;
 const base = (path) => (path ?? "").split("/").pop() || "?";
 
+// The folder of the pane in focus. A mod pane (the editor) has none: a terminal of its tab tells it, else the shown space's folder.
+// With two copies of a repo open, these stay in the tab and space in view.
 function focusedCwd() {
   const f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  return pane?.cwd ?? f?.cwd ?? spaces().find((s) => s.active)?.folder ?? null;
+  const all = panes();
+  const pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
+  const tab = pane?.tab ?? f?.tab;
+  const inTab = tab ? all.find((p) => p.tab === tab && p.cwd) : null;
+  return pane?.cwd ?? inTab?.cwd ?? spaces().find((s) => s.active)?.folder ?? f?.cwd ?? null;
+}
+
+// Spaces that have the same name are told apart by their place in the list.
+function spaceLabel(space) {
+  const same = spaces().filter((s) => s.name === space.name);
+  return same.length > 1 ? `${space.name} · space ${space.index + 1}` : space.name;
 }
 
 function reviewTabs() {
@@ -48,16 +59,17 @@ export default class GitlabReviewOpen extends View {
     const repo = common?.code === 0 ? common.stdout.trim().replace(/\/\.git$/, "") : top;
     const branch = top ? (await git(top, ["branch", "--show-current"]))?.stdout.trim() || "HEAD" : null;
     const tabs = reviewTabs();
-    const tabNamed = (name) => tabs.find((x) => x.tab.name === name);
+    // The shown space's tab first: another space may have the same repo open, with a tab of the same name.
+    const tabNamed = (name) => tabs.find((x) => x.tab.name === name && x.space.active) ?? tabs.find((x) => x.tab.name === name);
     const here = top ? [
       { kind: "branch", title: `Branch ${branch}`, where: base(top), name: `${BRANCH}${base(top)}`, cwd: top },
       { kind: "list", title: "All merge requests", where: base(repo), name: `${LIST}${base(repo)}`, cwd: top },
     ].map((c) => {
       const open = tabNamed(c.name);
-      return open ? { ...c, space: open.space.id, tab: open.tab.id } : c;
+      return open ? { ...c, space: open.space.id, tab: open.tab.id, where: open.space.active ? c.where : `${c.where} · ${spaceLabel(open.space)}` } : c;
     }) : [];
-    const others = tabs.filter((x) => !here.some((c) => c.name === x.tab.name))
-      .map((x) => ({ kind: "go", title: `Go to ${x.tab.name}`, where: x.space.name, space: x.space.id, tab: x.tab.id }));
+    const others = tabs.filter((x) => !here.some((c) => c.tab === x.tab.id))
+      .map((x) => ({ kind: "go", title: `Go to ${x.tab.name}`, where: spaceLabel(x.space), space: x.space.id, tab: x.tab.id }));
     return [...here, ...others];
   }
 

@@ -5,8 +5,15 @@ import { parsePages } from "./pages.js";
 
 const BODIES = () => `${home()}/.cache/herdr-code/bodies`;
 
+// glab renews an expired OAuth token itself, with a refresh token that works once: when calls run at the same time, the
+// first renews it and the others fail with invalid_grant. They are run again once the new token is saved.
+const RENEW_RETRIES = 3;
 async function run(command, args, cwd) {
-  const result = await exec(command, args, { cwd, timeout: 60000 });
+  let result = await exec(command, args, { cwd, timeout: 60000 });
+  for (let i = 0; i < RENEW_RETRIES && command === "glab" && result.code !== 0 && /invalid_grant/.test(result.stderr || result.stdout || ""); i++) {
+    await exec("sleep", [String(0.5 * (i + 1))]);
+    result = await exec(command, args, { cwd, timeout: 60000 });
+  }
   if (result.code !== 0) throw new Error((result.stderr || result.stdout || "").trim().split("\n").pop() || `${command} exited with ${result.code}`);
   return result.stdout;
 }

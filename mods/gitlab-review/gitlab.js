@@ -6,8 +6,15 @@ import { parsePages } from "./pages.js";
 
 const cacheDir = () => `${appHome()}/mods/gitlab-review/.cache`;
 
+// glab renews an expired OAuth token itself, with a refresh token that works once: when calls run at the same time, the
+// first renews it and the others fail with invalid_grant. They are run again once the new token is saved.
+const RENEW_RETRIES = 3;
 async function glab(cwd, args) {
-  const r = await exec("glab", args, { cwd });
+  let r = await exec("glab", args, { cwd });
+  for (let i = 0; i < RENEW_RETRIES && r.code !== 0 && /invalid_grant/.test(r.stderr || r.stdout || ""); i++) {
+    await exec("sleep", [String(0.5 * (i + 1))]);
+    r = await exec("glab", args, { cwd });
+  }
   if (r.code !== 0) {
     const said = (r.stderr || r.stdout || "").split("\n").map((l) => l.trim()).filter((l) => l && l !== "ERROR").join(" ");
     throw new Error(said || `glab exited with ${r.code}`);
