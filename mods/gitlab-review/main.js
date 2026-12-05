@@ -15,6 +15,7 @@ import { keyLabels } from "./kbd.js";
 import { stackTree } from "./stack.js";
 import { parentKey, parentChoices, defaultParent } from "./parent.js";
 import { filterShortcuts } from "./shortcuts.js";
+import { isLinkback, linearIssues } from "./linear.js";
 
 
 const MONO = "JetBrains Mono";
@@ -102,7 +103,7 @@ const initials = (name) => String(name ?? "?").split(/[\s._-]+/).filter(Boolean)
 const avatarColor = (name) => AVATAR_COLORS[[...String(name ?? "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR_COLORS.length];
 const mySide = (side, username) => side?.reviewers.find((r) => r.username === username)?.state ?? null;
 const fileMark = (f) => (f.new_file ? "A" : f.deleted_file ? "D" : f.renamed_file ? "R" : "M");
-const humanNotes = (d) => d.notes.filter((n) => !n.system);
+const humanNotes = (d) => d.notes.filter((n) => !n.system && !isLinkback(n));
 const firstLine = (text, max = 120) => {
   const line = String(text ?? "").split("\n").find((l) => l.trim()) ?? "";
   return line.length > max ? `${line.slice(0, max)}…` : line;
@@ -1001,6 +1002,7 @@ export default class GitlabReview extends View {
       base: local?.base ?? prev?.base ?? null,
       stamp: local?.stamp ?? prev?.stamp ?? null,
       threads: threads ? threads.filter((x) => humanNotes(x).length) : prev?.threads ?? [],
+      linear: threads ? linearIssues(threads) : prev?.linear ?? [],
       events: threads ? threads.flatMap((x) => x.notes.filter((n) => n.system)) : prev?.events ?? [],
       drafts: drafts ?? prev?.drafts ?? [],
       approvals: approvals ?? prev?.approvals ?? null,
@@ -1352,6 +1354,7 @@ export default class GitlabReview extends View {
       mr,
       files: files ? files.map((f) => ({ ...f, rows: parseDiff(f.diff) })) : prev?.files ?? [],
       threads: threads ? threads.filter((d) => humanNotes(d).length) : prev?.threads ?? [],
+      linear: threads ? linearIssues(threads) : prev?.linear ?? [],
       drafts: drafts ?? prev?.drafts ?? [],
       approvals: approvals ?? prev?.approvals ?? null,
       state: side ? mySide(side, this.user.username) : prev?.state ?? null,
@@ -1372,7 +1375,7 @@ export default class GitlabReview extends View {
     ]);
     const d = this.details[iid];
     if (!d) return;
-    if (threads) d.threads = threads.filter((x) => humanNotes(x).length);
+    if (threads) { d.threads = threads.filter((x) => humanNotes(x).length); d.linear = linearIssues(threads); }
     if (drafts) d.drafts = drafts;
     if (approvals) this.setApproved(d, iid, approvals, cx);
     if (side) { d.side = side; d.state = mySide(side, this.user.username); }
@@ -2663,6 +2666,7 @@ export default class GitlabReview extends View {
     const items = [
       draft && [this.drafting ? "Saving…" : this.isDraft(draft) ? "Mark as ready" : "Mark as draft", (cx) => this.toggleDraft(cx), !this.drafting],
       mr.web_url && ["Open in the browser", (cx) => cx.open_url(mr.web_url)],
+      mr.web_url && ["Copy the link", (cx) => this.copy(mr.web_url, cx)],
       [this.openingEditor ? "Opening the editor…" : "Open in an editor…", null, !this.openingEditor],
       !this.local && [this.ignored[this.iid] ? "Restore" : "Ignore", (cx) => this.toggleIgnore(this.iid, cx)],
       ["Search", (cx) => this.openSearch(cx)],
@@ -3051,6 +3055,23 @@ export default class GitlabReview extends View {
       .children(chain));
   }
 
+  linearSection(t, issues) {
+    return this.sideSection(t, "Linear", issues.length > 1 ? issues.length : null, v_flex().w_full().gap(1).children(issues.map((x) =>
+      h_flex().id(`sl-${x.id}`).w_full().gap(6).items_center().text_size(12).py(2).rounded(5).cursor_pointer().hover((s) => s.bg(t.hover))
+        .tooltip(`${x.id} ${x.title}`).on_mouse_down("left", stop).on_click((_e, cx) => this.openLink(x.url, cx))
+        .child(div().flex_none().text_color(t.dim).child(x.id))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.accent).child(x.title || x.id)))));
+  }
+
+  branchSection(t, mr, d) {
+    const target = String(mr.target_branch ?? d.base ?? "").replace(/^origin\//, "");
+    return this.sideSection(t, "Branch", null, v_flex().w_full().gap(2).text_size(12)
+      .child(div().id("sb-source").w_full().truncate().text_color(t.foreground).cursor_pointer().hover((s) => s.text_color(t.accent))
+        .tooltip(`${mr.source_branch} (click to copy)`).on_mouse_down("left", stop).on_click((_e, cx) => this.copy(mr.source_branch, cx))
+        .child(mr.source_branch))
+      .when(Boolean(target), (el) => el.child(div().w_full().truncate().text_color(t.dim).child(`into ${target}`))));
+  }
+
   sidebarView(t, d) {
     const s = d.side, mr = d.mr, real = mr.state !== "local";
     const none = (text) => div().text_size(12).text_color(t.dim).child(text);
@@ -3071,6 +3092,8 @@ export default class GitlabReview extends View {
     const side = v_flex().id("mr-side").w(SIDEBAR_W).flex_none().min_h(0).border_l(1).border_color(t.border).bg(t.surface).overflow_y_scrollbar()
       .px(12).py(12).gap(16)
       .child(this.sideSection(t, "Status", null, status))
+      .when(Boolean(mr.source_branch), (el) => el.child(this.branchSection(t, mr, d)))
+      .when(Boolean(d.linear?.length), (el) => el.child(this.linearSection(t, d.linear)))
       .child(h_flex().w_full().child(this.actionsButton(t, d)));
     if (!real) {
       return side.when(Boolean(d.stack), (el) => el.child(this.stackSection(t, d)));
