@@ -62,3 +62,25 @@ export function duplicateLines(text, selection) {
   const shift = copy.length + 1;
   return { from: to, to, text: `\n${copy}`, start: selection.start + shift, end: selection.end + shift, first, last };
 }
+
+// What a language server is told when the text goes from `before` to `after`: the one range of `before` that changed (LSP lines and
+// UTF-16 characters) and the text replacing it. The common start and end are found by chunks, which the engine compares natively.
+const CHUNK = 4096;
+const high = (code) => code >= 0xd800 && code <= 0xdbff;
+const positionAt = (text, at) => ({ line: lineOf(text, at), character: at - (at > 0 ? startOf(text, at) : 0) });
+export function textChange(before, after) {
+  if (before === after) return null;
+  const most = Math.min(before.length, after.length);
+  let head = 0;
+  while (head + CHUNK <= most && before.substr(head, CHUNK) === after.substr(head, CHUNK)) head += CHUNK;
+  while (head < most && before.charCodeAt(head) === after.charCodeAt(head)) head++;
+  if (head > 0 && high(before.charCodeAt(head - 1))) head--;
+  let tail = 0;
+  const room = most - head;
+  while (tail + CHUNK <= room && before.substr(before.length - tail - CHUNK, CHUNK) === after.substr(after.length - tail - CHUNK, CHUNK)) tail += CHUNK;
+  while (tail < room && before.charCodeAt(before.length - 1 - tail) === after.charCodeAt(after.length - 1 - tail)) tail++;
+  if (tail > 0 && tail < before.length - head && high(before.charCodeAt(before.length - tail - 1))) tail--;
+  const start = positionAt(before, head);
+  const end = positionAt(before, before.length - tail);
+  return { range: { start, end }, text: after.slice(head, after.length - tail) };
+}

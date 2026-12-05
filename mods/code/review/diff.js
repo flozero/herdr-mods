@@ -70,19 +70,21 @@ export function lineDiff(before, after) {
   const n = a.length;
   const m = b.length;
   const max = n + m;
-  const v = new Map([[1, 0]]);
+  // v[k] is at index k + off; each step d keeps only the diagonals -d..d it read (k - 1 and k + 1), not the whole array.
+  const off = max + 1;
+  const v = new Int32Array(2 * max + 3);
   const trace = [];
   let found = n === 0 && m === 0;
   for (let d = 0; d <= max && !found; d++) {
-    trace.push(new Map(v));
+    trace.push(v.slice(off - d - 1, off + d + 2));
     for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1)) ? v.get(k + 1) ?? 0 : (v.get(k - 1) ?? 0) + 1;
+      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
       let y = x - k;
       while (x < n && y < m && a[x] === b[y]) {
         x++;
         y++;
       }
-      v.set(k, x);
+      v[off + k] = x;
       if (x >= n && y >= m) {
         found = true;
         break;
@@ -93,11 +95,13 @@ export function lineDiff(before, after) {
   let x = n;
   let y = m;
   for (let d = trace.length - 1; d >= 0 && (x > 0 || y > 0); d--) {
+    // trace[d][i] is v[i - d - 1].
     const vd = trace[d];
+    const at = (k) => vd[k + d + 1];
     const k = x - y;
-    const down = k === -d || (k !== d && (vd.get(k - 1) ?? -1) < (vd.get(k + 1) ?? -1));
+    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
     const prevK = down ? k + 1 : k - 1;
-    const prevX = vd.get(prevK) ?? 0;
+    const prevX = at(prevK);
     const prevY = prevX - prevK;
     while (x > prevX && y > prevY) {
       edits.push("ctx");

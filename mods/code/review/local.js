@@ -71,12 +71,26 @@ const PREFIX = ["--src-prefix=a/", "--dst-prefix=b/"];
 
 const withRows = (max) => (f) => ({ ...f, too_large: f.diff.length > max, rows: f.diff.length > max ? [] : parseDiff(f.diff) });
 
-async function diffFiles(git, against, { maxUntracked = 200, max = 400000 } = {}) {
-  const diff = await git(["diff", "--no-color", "--no-ext-diff", ...PREFIX, "-M", against]);
+// The untracked files and their patches against nothing. A `shared` object passed to several diffs of the same checkout reads
+// them once (an untracked file is one git command, up to `maxUntracked` of them).
+function untrackedOf(git, maxUntracked, shared) {
+  if (shared?.untracked) return shared.untracked;
+  const read = (async () => {
+    const untracked = (await git(["ls-files", "--others", "--exclude-standard"])).stdout.split("\n").filter(Boolean).slice(0, maxUntracked);
+    const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", ...PREFIX, "--", "/dev/null", path])));
+    return { untracked, patches: extra.map((x) => x.stdout) };
+  })();
+  if (shared) shared.untracked = read;
+  return read;
+}
+
+async function diffFiles(git, against, { maxUntracked = 200, max = 400000, shared = null } = {}) {
+  const [diff, { untracked, patches }] = await Promise.all([
+    git(["diff", "--no-color", "--no-ext-diff", ...PREFIX, "-M", against]),
+    untrackedOf(git, maxUntracked, shared),
+  ]);
   if (diff.code !== 0) throw new Error(diff.stderr.trim() || "git diff failed");
-  const untracked = (await git(["ls-files", "--others", "--exclude-standard"])).stdout.split("\n").filter(Boolean).slice(0, maxUntracked);
-  const extra = await Promise.all(untracked.map((path) => git(["diff", "--no-color", "--no-index", ...PREFIX, "--", "/dev/null", path])));
-  return { files: splitGitDiff([diff.stdout, ...extra.map((x) => x.stdout)].join("\n")).map(withRows(max)), untracked };
+  return { files: splitGitDiff([diff.stdout, ...patches].join("\n")).map(withRows(max)), untracked };
 }
 
 export async function workingDiff(exec, top, options = {}) {
@@ -118,7 +132,7 @@ export async function commitDiff(exec, top, sha, { max = 400000 } = {}) {
 }
 
 // `fetch: false` (a file saved, an agent's edit) reads only the repository: no fetch, so it takes a few git commands, not the network.
-export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max = 400000, base = null, fetch = true } = {}) {
+export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max = 400000, base = null, fetch = true, shared = null } = {}) {
   const git = (args) => exec("git", ["-C", top, ...args]);
   const names = async (args) => new Set((await git(["diff", "--name-only", "--no-ext-diff", "-M", ...args])).stdout.split("\n").filter(Boolean));
   const [branched, head, born] = await Promise.all([
@@ -136,15 +150,15 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
   const tip = born ? "HEAD" : (await git(["hash-object", "-t", "tree", "/dev/null"])).stdout.trim();
   const mb = born ? await git(["merge-base", "HEAD", target]) : { code: 1 };
   const fork = mb.code === 0 ? mb.stdout.trim() : null;
-  const [{ files: parsed, untracked }, changed] = await Promise.all([diffFiles(git, fork ?? tip, { maxUntracked, max }), names([tip])]);
+  const [{ files: parsed, untracked }, changed] = await Promise.all([diffFiles(git, fork ?? tip, { maxUntracked, max, shared }), names([tip])]);
   await fetched;
   const count = async (range) => Number((await git(["rev-list", "--count", range])).stdout.trim()) || 0;
   const upstream = `origin/${branch}`;
   const pushed = branch !== "HEAD" && (await git(["rev-parse", "--verify", "--quiet", upstream])).code === 0;
-  const shared = pushed ? (await git(["merge-base", "HEAD", upstream])).stdout.trim() || fork : fork;
+  const common = pushed ? (await git(["merge-base", "HEAD", upstream])).stdout.trim() || fork : fork;
   const [onRemote, committed, ahead, behind] = await Promise.all([
-    pushed && fork && shared !== fork ? names([fork, shared]) : new Set(),
-    shared ? names([shared, "HEAD"]) : new Set(),
+    pushed && fork && common !== fork ? names([fork, common]) : new Set(),
+    common ? names([common, "HEAD"]) : new Set(),
     pushed ? count(`${upstream}..HEAD`) : fork ? count(`${fork}..HEAD`) : 0,
     pushed ? count(`HEAD..${upstream}`) : 0,
   ]);

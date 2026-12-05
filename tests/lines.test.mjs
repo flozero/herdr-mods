@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { deleteLines, cutLines, moveLines, duplicateLines } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/lines.js"));
+const { deleteLines, cutLines, moveLines, duplicateLines, textChange } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/lines.js"));
 
 // What the editor does with an edit: replace text[from, to], then select start..end. `|` marks the cursor, `[` `]` a selection.
 const parse = (marked) => {
@@ -101,4 +101,12 @@ test("offsets are UTF-16, like the editor's selection", () => {
   const { text, start, end } = parse("é\n😀 a|b\nz");
   assert.equal(run(deleteLines, "é\n😀 a|b\nz").shown, "é\nz|", "column 4 (UTF-16) is brought back to the end of the short line");
   assert.equal(moveLines(-1)(text, { start, end }).text, "😀 ab\né");
+});
+
+test("a change sends only the range of the old text that changed", () => {
+  assert.equal(textChange("abc", "abc"), null);
+  assert.deepEqual(textChange("one\ntwo\nthree", "one\ntwo!\nthree"), { range: { start: { line: 1, character: 3 }, end: { line: 1, character: 3 } }, text: "!" });
+  assert.deepEqual(textChange("\na\nb", "a\nb"), { range: { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } }, text: "" });
+  // A character outside the BMP is two UTF-16 units: the range does not cut it in half.
+  assert.deepEqual(textChange("x😀", "x😁"), { range: { start: { line: 0, character: 1 }, end: { line: 0, character: 3 } }, text: "😁" });
 });

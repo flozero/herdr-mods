@@ -6,7 +6,7 @@ import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
 import { filterShortcuts } from "./shortcuts.js";
-import { deleteLines, cutLines, moveLines, duplicateLines } from "./lines.js";
+import { deleteLines, cutLines, moveLines, duplicateLines, textChange } from "./lines.js";
 import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
 import { lineDiff, suggestionFrom } from "./review/diff.js";
@@ -627,7 +627,6 @@ export default class Code extends View {
     this.peek = null;
     this.peekAt = null;
     cx.timer.every(200, () => this.updatePeek());
-    cx.timer.every(100, () => this.syncPreview());
     this.resizing = null;
     this.references = null;
     this.handle = cx.focus_handle();
@@ -737,7 +736,10 @@ export default class Code extends View {
       this.loadChanges({ remote: true });
       if (props()?.path) {
         await this.open(props().path, props().line ? { line: props().line - 1, character: 0 } : null);
-        if (props().preview && this.current && isMarkdown(this.current.path)) this.current.preview = true;
+        if (props().preview && this.current && isMarkdown(this.current.path)) {
+          this.current.preview = true;
+          this.watchPreview();
+        }
       } else cx.timer.after(50, () => this.finder.focus());
       this.redraw();
     });
@@ -1026,15 +1028,36 @@ export default class Code extends View {
     for (;;) {
       const paths = await watchFolder(root).catch(() => []);
       if (root !== this.root) return;
-      const relevant = paths.filter((path) => path === root || !/\/(\.git|node_modules)(\/|$)/.test(path.slice(root.length)) || /\/\.git\/(HEAD|index)$/.test(path));
+      const watched = paths.filter((path) => path === root || !/\/(\.git|node_modules)(\/|$)/.test(path.slice(root.length)) || /\/\.git\/(HEAD|index)$/.test(path));
       if (!paths.length) await this.cx.sleep(2000);
+      const relevant = await this.notIgnored(watched);
       if (!relevant.length) continue;
       await this.cx.sleep(300);
       await this.reloadFromDisk(relevant.includes(root) ? null : new Set(relevant));
-      this.refreshFiles().catch(() => {});
+      if (await this.listChanged(relevant)) this.refreshFiles().catch(() => {});
       this.loadChanges();
       if (this.mode === "search" && this.grepInput.value() && !this.grep.running) this.queueGrep(0);
     }
+  }
+
+  // A build's output, caches, .pyc: files git ignores change nothing in the tree or the changes, unless one is open.
+  async notIgnored(paths) {
+    const candidates = paths.filter((path) => path !== this.root && !path.includes("/.git/") && !this.documents.has(path));
+    if (!candidates.length || candidates.length > 500) return paths;
+    const checked = await exec("git", ["-C", this.root, "check-ignore", "--", ...candidates]).catch(() => null);
+    if (!checked || (checked.code !== 0 && checked.code !== 1)) return paths;
+    const ignored = new Set(checked.stdout.split("\n").filter(Boolean).map((path) => (path.startsWith("/") ? path : `${this.root}/${path}`)));
+    return paths.filter((path) => !ignored.has(path));
+  }
+
+  // Whether the files of the tree may have changed: a path it doesn't list, a listed one gone, git's HEAD or index (a checkout).
+  // A file only edited (each save, each agent's write) keeps the list as it is, and saves two git ls-files of the repository.
+  async listChanged(paths) {
+    if (!this.fileSet || paths.some((path) => path === this.root || path.includes("/.git/"))) return true;
+    const relative = paths.map((path) => this.relative(path));
+    if (relative.some((path) => !this.fileSet.has(path))) return true;
+    const exist = await exec("sh", ["-c", 'for p; do [ -e "$p" ] || exit 1; done', "sh", ...paths]).catch(() => null);
+    return exist?.code !== 0;
   }
 
   async reloadFromDisk(paths) {
@@ -1075,9 +1098,10 @@ export default class Code extends View {
       const branch = this.changes?.branch;
       const fetch = remote || !this.changes;
       let changes;
+      const shared = {};
       [changes, this.working] = await Promise.all([
-        branchDiff(exec, this.root, { base: this.review?.target ?? null, fetch }),
-        workingDiff(exec, this.root),
+        branchDiff(exec, this.root, { base: this.review?.target ?? null, fetch, shared }),
+        workingDiff(exec, this.root, { shared }),
       ]);
       const online = fetch || changes.branch !== branch;
       if (!online) {
@@ -1119,10 +1143,12 @@ export default class Code extends View {
       this.peekAt = null;
       return;
     }
-    const { start } = this.realRange(document);
-    const at = `${document.path}:${start}:${file.rows.length}`;
+    // Every 200 ms: nothing to do unless the caret, the file or its diff moved. The mapping below reads the whole text.
+    const caret = this.activeState(document).selected_range();
+    const at = `${document.path}:${caret.start}:${document.version}:${document.diff?.edits ?? ""}:${file.rows.length}`;
     if (at === this.peekAt) return;
     this.peekAt = at;
+    const { start } = this.realRange(document);
     const line = positionOf(document.state.value(), start).line + 1;
     const peek = changeAt(file.rows, line);
     if (JSON.stringify(peek) === JSON.stringify(this.peek)) return;
@@ -1151,7 +1177,17 @@ export default class Code extends View {
   applyScope() {
     const files = this.shownChanges()?.files ?? [];
     this.changedPaths = new Map(files.map((file) => [file.new_path, file.new_file ? "added" : "modified"]));
-    for (const document of this.documents.values()) this.paintChanges(document);
+    // Each refresh of the changes (each save) gives new objects: a tab whose patch, text, scope and threads are the same keeps its diff.
+    const byPath = new Map(files.map((file) => [file.new_path, file]));
+    const fork = this.shownChanges()?.fork ?? "";
+    for (const document of this.documents.values()) {
+      const file = byPath.get(this.relative(document.path));
+      const key = `${this.scope}:${fork}:${this.showsDiffs()}:${document.version}:${file ? file.diff : "-"}`;
+      if (document.paintKey === key && document.paintThreads === this.threads) continue;
+      document.paintKey = key;
+      document.paintThreads = this.threads;
+      this.paintChanges(document);
+    }
     this.peekAt = null;
     if (this.current) this.updatePeek();
   }
@@ -1326,8 +1362,11 @@ export default class Code extends View {
     const value = out.join("\n");
     if (!document.diff) {
       const state = ownHistoryEditor({ language: syntaxOf(basename(document.path), extensionOf(document.path), document.language), value, font_family: MONO, folding: !split, ...(document.large ? { readonly: true } : {}) });
-      document.diff = { state, value, deleted: out.filter(isVirtual) };
-      state.on("change", () => this.queueDiffSync(document));
+      document.diff = { state, value, deleted: out.filter(isVirtual), edits: 0 };
+      state.on("change", () => {
+        document.diff.edits += 1;
+        this.queueDiffSync(document);
+      });
       this.trackTyping(document, state);
       this.applyDiffLsp(document);
     } else if (document.diff.state.value() !== value) {
@@ -1338,6 +1377,7 @@ export default class Code extends View {
       document.diff.deleted = out.filter(isVirtual);
       document.diff.syncing = true;
       if (patchValue(document.diff.state, value)) document.diff.labelKey = document.diff.highlightKey = undefined;
+      document.diff.edits += 1;
       document.diff.syncing = false;
       this.selectReal(document, range);
       if (completing) document.diff.state.show_completions();
@@ -1519,6 +1559,7 @@ export default class Code extends View {
         const at = Math.min(diff.state.selected_range().start, diff.value.length);
         const cursor = Math.max(0, diff.value.lastIndexOf("\n", Math.max(at - 1, 0)) + 1);
         diff.state.set_value(diff.value);
+        diff.edits += 1;
         diff.labelKey = diff.highlightKey = undefined;
         diff.state.set_selected_range({ start: cursor, end: cursor });
         diff.reverting = false;
@@ -1614,9 +1655,32 @@ export default class Code extends View {
     if (document) this.activeState(document).focus();
   }
 
+  // The diff's text and, for each of its lines, the file's line it is (or the next one, on a deleted line): read once per edit
+  // of the diff, not once per call. LSP ranges (diagnostics, semantic tokens) and the caret map through it many times a second.
+  diffMap(document) {
+    const diff = document.diff;
+    if (diff.map && diff.mapAt === diff.edits) return diff.map;
+    const text = diff.state.value();
+    const lines = text.split("\n");
+    const realAt = new Array(lines.length + 1);
+    const diffAt = [];
+    let real = 0;
+    for (let i = 0; i < lines.length; i++) {
+      realAt[i] = real;
+      if (!isVirtual(lines[i])) {
+        diffAt.push(i);
+        real++;
+      }
+    }
+    realAt[lines.length] = real;
+    diff.map = { text, lines, realAt, diffAt };
+    diff.mapAt = diff.edits;
+    return diff.map;
+  }
+
   realRange(document) {
     if (!this.diffVisible(document)) return document.state.selected_range();
-    const diffText = document.diff.state.value();
+    const { text: diffText } = this.diffMap(document);
     const text = document.state.value();
     const map = (offset) => {
       const { line, character } = positionOf(diffText, offset);
@@ -1632,7 +1696,7 @@ export default class Code extends View {
       return;
     }
     const text = document.state.value();
-    const diffText = document.diff.state.value();
+    const { text: diffText } = this.diffMap(document);
     const map = (offset) => {
       const { line, character } = positionOf(text, offset);
       return offsetOf(diffText, { line: this.diffLineOf(document, line), character });
@@ -1641,19 +1705,15 @@ export default class Code extends View {
   }
 
   diffLineOf(document, line) {
-    const lines = document.diff.state.value().split("\n");
-    let real = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (isVirtual(lines[i])) continue;
-      if (real === line) return i;
-      real++;
-    }
-    return Math.max(lines.length - 1, 0);
+    const { lines, diffAt } = this.diffMap(document);
+    return diffAt[line] ?? Math.max(lines.length - 1, 0);
   }
 
   realLineOf(document, diffLine) {
-    return document.diff.state.value().split("\n").slice(0, diffLine).filter((line) => !isVirtual(line)).length;
+    const { realAt } = this.diffMap(document);
+    return realAt[Math.max(0, Math.min(diffLine, realAt.length - 1))];
   }
+
 
 
 
@@ -1669,7 +1729,7 @@ export default class Code extends View {
   noteUnderCursor(document) {
     const diff = document?.diff;
     if (!diff?.notes) return null;
-    const line = positionOf(diff.state.value(), diff.state.selected_range().start).line;
+    const line = positionOf(this.diffMap(document).text, diff.state.selected_range().start).line;
     return diff.notes.get(line) ?? null;
   }
 
@@ -1988,6 +2048,7 @@ export default class Code extends View {
 
   setFiles(files) {
     this.files = files;
+    this.fileSet = new Set(files);
     this.lowered = this.files.map((path) => path.toLowerCase());
     this.tree = buildTree(this.files, [...this.emptyFolders]);
     this.search = { query: "", candidates: [], results: [] };
@@ -2914,12 +2975,13 @@ export default class Code extends View {
     this.resetHistory(document);
     this.trackTyping(document, state);
     state.on("change", () => {
-      this.recordHistory(document);
+      const text = state.value();
+      this.recordHistory(document, text);
       if (document.patch) this.paintPatch(document);
       if (document.diff && !document.syncing) this.liveDiff(document);
       document.version += 1;
       const wasDirty = document.dirty;
-      document.dirty = state.value() !== document.saved;
+      document.dirty = text !== document.saved;
       document.closeArmed = false;
       this.queueChange(document);
       if (document.dirty !== wasDirty || document.preview) this.redraw();
@@ -2942,10 +3004,24 @@ export default class Code extends View {
     this.flushDiffSync(document);
     if (document.pendingChange === undefined) return;
     document.pendingChange = undefined;
-    this.notifyServers(document, "textDocument/didChange", {
-      textDocument: { uri: document.uri, version: document.version },
-      contentChanges: [{ text: document.state.value() }],
-    });
+    const textDocument = { uri: document.uri, version: document.version };
+    if (!document.attached) {
+      // Not attached yet: the whole text, read once the servers are there (after their didOpen).
+      document.servers.then((servers) => {
+        const text = (document.sentText = document.state.value());
+        servers.forEach((server) => server.client.notify("textDocument/didChange", { textDocument, contentChanges: [{ text }] }));
+      });
+      return;
+    }
+    // A server that takes incremental changes gets only the range that changed, not the whole file.
+    const text = document.state.value();
+    const change = document.sentText == null ? null : textChange(document.sentText, text);
+    document.sentText = text;
+    for (const server of document.attached) {
+      const sync = server.capabilities.textDocumentSync;
+      const incremental = (typeof sync === "number" ? sync : sync?.change) === 2;
+      server.client.notify("textDocument/didChange", { textDocument, contentChanges: [incremental && change ? change : { text }] });
+    }
   }
 
   refreshSemanticTokens(name) {
@@ -2965,9 +3041,10 @@ export default class Code extends View {
     const started = await Promise.all(document.language.servers.map((name) => this.server(name)));
     if (this.documents.get(document.path) !== document) return [];
     const servers = started.filter(Boolean);
+    document.sentText = document.state.value();
     for (const server of servers) {
       server.client.notify("textDocument/didOpen", {
-        textDocument: { uri: document.uri, languageId: document.language.id, version: document.version, text: document.state.value() },
+        textDocument: { uri: document.uri, languageId: document.language.id, version: document.version, text: document.sentText },
       });
     }
     document.attached = servers;
@@ -3264,9 +3341,8 @@ export default class Code extends View {
     document.history = { undo: [], redo: [], last: document.state.value(), at: 0, applying: false };
   }
 
-  recordHistory(document) {
+  recordHistory(document, text = document.state.value()) {
     const history = document.history;
-    const text = document.state.value();
     if (history.applying || text === history.last) return;
     const now = Date.now();
     if (now - history.at > UNDO_GROUP_MS || !history.undo.length) {
@@ -3337,6 +3413,8 @@ export default class Code extends View {
     const was = this.lastPane;
     this.lastPane = pane;
     const ours = this.inField || this.handle.is_focused();
+    // Nothing moved since the last tick and the pane is known: no need to look at the panes.
+    if (pane === was && Date.now() >= (this.focusUntil ?? 0) && (!ours || pane === this.myPane)) return;
     // The view itself having the keyboard (no file open) tells which pane is ours too.
     if (ours && pane && panes().find((p) => p.pane === pane)?.mod === "code") this.myPane = pane;
     if (!this.myPane || pane !== this.myPane) return;
@@ -3831,6 +3909,7 @@ export default class Code extends View {
     const document = this.current;
     if (!document || this.commit || !isMarkdown(document.path)) return;
     document.preview = !document.preview;
+    if (document.preview) this.watchPreview();
     this.focusActive(document);
     this.redraw();
   }
@@ -3849,8 +3928,17 @@ export default class Code extends View {
       .child(div().size_full().max_w(880).child(view ?? div().text_color(t.dim).child("Nothing to preview")));
   }
 
-  // The editor doesn't tell when it scrolls, so the line at its top is asked for while a preview is open.
+  // The editor doesn't tell when it scrolls, so the line at its top is asked for while a preview is open, and only then.
+  watchPreview() {
+    this.previewTimer ??= this.cx.timer.every(100, () => this.syncPreview());
+  }
+
   syncPreview() {
+    if (![...this.documents.values()].some((open) => open.preview)) {
+      this.previewTimer?.cancel();
+      this.previewTimer = null;
+      return;
+    }
     const document = this.current;
     if (!document?.preview || this.diffVisible(document) || typeof document.state.first_visible_line !== "function") return;
     const line = document.state.first_visible_line();

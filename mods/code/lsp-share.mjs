@@ -24,11 +24,27 @@ export class Share {
     if (!this.clients.delete(client)) return;
     for (const [id, ask] of this.asked) if (ask.client === client) this.asked.delete(id);
     this.waiting = this.waiting.filter((wait) => wait.client !== client);
-    for (const [uri, file] of this.open) {
-      if (!file.clients.delete(client)) continue;
-      if (!file.clients.size) this.close(uri);
-    }
+    for (const [uri, file] of this.open) this.leave(uri, file, client);
     for (const id of client.asking) this.toServer({ jsonrpc: "2.0", id, result: null });
+  }
+
+  sendWhole(uri, file, client) {
+    file.writer = client;
+    file.version += 1;
+    this.toServer({ jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri, version: file.version }, contentChanges: [{ text: file.texts.get(client) }] } });
+  }
+
+  // The tab closes the file: the server keeps it while another tab has it open, with that tab's text if this one wrote last.
+  leave(uri, file, client) {
+    if (!file.clients.delete(client)) return;
+    const text = file.texts.get(client);
+    file.texts.delete(client);
+    if (!file.clients.size) this.close(uri);
+    else if (file.writer === client) {
+      const next = file.clients.values().next().value;
+      if (file.texts.get(next) !== text) this.sendWhole(uri, file, next);
+      else file.writer = next;
+    }
   }
 
   close(uri) {
@@ -88,13 +104,13 @@ export class Share {
     if (method === "textDocument/didOpen") {
       const file = this.open.get(uri);
       if (!file) {
-        this.open.set(uri, { clients: new Set([client]), version: params.textDocument.version ?? 0 });
+        this.open.set(uri, { clients: new Set([client]), version: params.textDocument.version ?? 0, texts: new Map([[client, params.textDocument.text]]), writer: client });
         this.toServer(message);
         return;
       }
       file.clients.add(client);
-      file.version += 1;
-      this.toServer({ jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri, version: file.version }, contentChanges: [{ text: params.textDocument.text }] } });
+      file.texts.set(client, params.textDocument.text);
+      this.sendWhole(uri, file, client);
       const known = this.diagnostics.get(uri);
       if (known) client.send(known);
       return;
@@ -102,14 +118,17 @@ export class Share {
     if (method === "textDocument/didChange") {
       const file = this.open.get(uri);
       if (!file) return;
+      // Each tab's text is kept: a tab's change is a range of its own text, so the server gets that text whole when the last
+      // change came from another tab.
+      file.texts.set(client, applyChanges(file.texts.get(client) ?? "", params.contentChanges));
+      if (file.writer !== client) return this.sendWhole(uri, file, client);
       file.version += 1;
       this.toServer({ ...message, params: { ...params, textDocument: { ...params.textDocument, version: file.version } } });
       return;
     }
     if (method === "textDocument/didClose") {
       const file = this.open.get(uri);
-      if (!file || !file.clients.delete(client)) return;
-      if (!file.clients.size) this.close(uri);
+      if (file) this.leave(uri, file, client);
       return;
     }
     this.toServer(message);
@@ -174,3 +193,21 @@ export const frame = (message) => {
   const body = JSON.stringify(message);
   return `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`;
 };
+
+// The text once a didChange's contentChanges are applied: a change without a range replaces it all.
+function applyChanges(text, changes) {
+  const offsetAt = (value, { line, character }) => {
+    let at = 0;
+    for (let i = 0; i < line; i++) {
+      const newline = value.indexOf("\n", at);
+      if (newline < 0) return value.length;
+      at = newline + 1;
+    }
+    return Math.min(at + character, value.indexOf("\n", at) < 0 ? value.length : value.indexOf("\n", at));
+  };
+  for (const change of changes ?? []) {
+    if (!change.range) text = change.text;
+    else text = text.slice(0, offsetAt(text, change.range.start)) + change.text + text.slice(offsetAt(text, change.range.end));
+  }
+  return text;
+}

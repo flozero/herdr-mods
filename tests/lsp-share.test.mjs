@@ -95,3 +95,20 @@ test("frames reads messages split across chunks", () => {
   take(bytes.subarray(30));
   assert.deepEqual(got, [{ a: "é" }, { b: 2 }]);
 });
+
+test("a tab's ranged change goes as it is, and as the tab's whole text when another tab wrote last", () => {
+  const { server, share, tab } = setup();
+  const a = tab();
+  const b = tab();
+  const uri = "file:///r/a.ts";
+  const at = (line, character) => ({ line, character });
+  share.fromClient(a.client, { jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri, version: 1, text: "ab\ncd" } } });
+  share.fromClient(b.client, { jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri, version: 1, text: "ab\ncd" } } });
+  const change = { range: { start: at(1, 1), end: at(1, 1) }, text: "X" };
+  share.fromClient(b.client, { jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri, version: 2 }, contentChanges: [change] } });
+  assert.deepEqual(server.at(-1).params.contentChanges, [change]);
+  share.fromClient(a.client, { jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri, version: 2 }, contentChanges: [{ range: { start: at(0, 0), end: at(0, 1) }, text: "" }] } });
+  assert.deepEqual(server.at(-1).params.contentChanges, [{ text: "b\ncd" }]);
+  share.fromClient(a.client, { jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri } } });
+  assert.deepEqual(server.at(-1).params.contentChanges, [{ text: "ab\ncXd" }]);
+});
