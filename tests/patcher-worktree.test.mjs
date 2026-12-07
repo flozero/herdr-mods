@@ -195,9 +195,31 @@ test("the branch is suggested from the first message until it is typed by hand",
   assert.equal(claude.args.at(-1), "add the thing please");
 
   h.worktree.text = "mine";
+  h.worktree.spaceName.set_value("Mine");
   h.executions.length = 0;
   h.worktree.suggest(cx);
   assert.equal(h.executions.length, 0);
+});
+
+test("the space is named with the branch, until it is typed by hand, and claude logs in with the person's settings", { skip }, async () => {
+  const h = harness({ reply: (command) => (command === "claude" ? { code: 0, stdout: "**branch:** fix-admin-login\nspace: \"Corriger login admin\"\n" } : undefined) });
+  Object.assign(h.worktree, { worktrees: { branchPrefix: "me/" } });
+  let later;
+  const cx = { notify() {}, timer: { after: (_ms, f) => { later = f; } }, spawn: (f) => { later = f; } };
+  h.worktree.message.set_value("corriger le login admin");
+  h.worktree.suggest(cx);
+  later(cx);
+  await later(cx);
+  assert.equal(h.worktree.text, "me/fix-admin-login");
+  assert.equal(h.worktree.spaceName.value(), "Corriger login admin");
+  const args = h.executions.find((e) => e.command === "claude").args;
+  assert.equal(args[args.indexOf("--setting-sources") + 1], "user");
+
+  h.worktree.spaceName.set_value("Mine");
+  h.worktree.suggest(cx);
+  later(cx);
+  await later(cx);
+  assert.equal(h.worktree.spaceName.value(), "Mine");
 });
 
 test("the agent and the branch namer come from worktrees.agent and worktrees.branchAgent", { skip }, async () => {

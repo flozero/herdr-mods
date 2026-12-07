@@ -1,0 +1,82 @@
+diff --git a/mods/worktree/main.js b/mods/worktree/main.js
+index 4187834..6fd0d91 100644
+--- a/mods/worktree/main.js
++++ b/mods/worktree/main.js
+@@ -259,8 +259,13 @@ async function rootSpaces(on) {
+ const NAMING = "Name a git branch after the deliverable this task asks for: what will exist or be changed when it is done. " +
+   "Leave out how the work gets done (investigating, planning, testing, reviewing, asking first). " +
+   "Start with the verb of the deliverable (create, add, fix, remove, rename, update...); never with a verb for a step (investigate, explore, plan, review, check). " +
+-  "Reply with only the name: 2 to 5 lowercase words joined by hyphens, at most 40 characters, no prefix, no quotes.";
++  "Reply with two lines and nothing else. First line: `branch: ` and the name, 2 to 5 lowercase words joined by hyphens, at most 40 characters, no prefix, no quotes. " +
++  "Second line: `space: ` and a short title for the workspace, 2 to 4 words in the language of the task, first word capitalized, no quotes, no punctuation.";
+ const toSlug = (text) => (text.trim().split("\n").pop() ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
++const namesOf = (text) => {
++  const line = (key) => new RegExp(`^\\W*${key}\\W*:\\s*(.+)$`, "im").exec(text)?.[1] ?? "";
++  return { branch: toSlug(line("branch") || text), space: line("space").replace(/[`"*]/g, "").trim().slice(0, 40) };
++};
+ import { checking } from "herdr";
+ 
+ // Skills to start the agent with: the SKILL.md files in ~/.claude/skills, the repo's .claude/skills
+@@ -527,11 +532,16 @@ export default class Worktree extends View {
+     return Boolean(this.text.trim()) && this.text !== this.auto;
+   }
+ 
++  typedSpace() {
++    const name = this.spaceName.value();
++    return Boolean(name.trim()) && name !== this.autoSpace;
++  }
++
+   suggest(cx) {
+     const seq = ++this.naming;
+     this.error = "";
+     cx.notify();
+-    if (checking() || this.typedBranch()) return;
++    if (checking() || (this.typedBranch() && this.typedSpace())) return;
+     cx.timer.after(700, (cx) => {
+       const prompt = this.message.value().trim();
+       if (seq !== this.naming || !prompt) return;
+@@ -539,11 +549,13 @@ export default class Worktree extends View {
+       cx.notify();
+       cx.spawn(async (cx) => {
+         let name = "";
++        let space = "";
+         try {
+           const namer = this.namer(prompt);
+           const r = namer ? await exec(namer[0], namer.slice(1), { cwd: home(), timeout: 30_000 }) : { code: 1 };
+-          const words = r.code === 0 ? toSlug(r.stdout) : "";
+-          if (words) name = `${this.worktrees?.branchPrefix ?? ""}${words}`;
++          const names = r.code === 0 ? namesOf(r.stdout) : { branch: "", space: "" };
++          if (names.branch) name = `${this.worktrees?.branchPrefix ?? ""}${names.branch}`;
++          space = names.space;
+         } catch {}
+         if (seq !== this.naming) return;
+         this.suggesting = false;
+@@ -552,6 +564,10 @@ export default class Worktree extends View {
+           this.text = name;
+           this.input.set_value(name);
+         }
++        if (space && !this.typedSpace()) {
++          this.autoSpace = space;
++          this.spaceName.set_value(space);
++        }
+         if (this.pending) {
+           this.pending = false;
+           this.go(cx);
+@@ -566,7 +582,7 @@ export default class Worktree extends View {
+     if (custom) return custom.length ? [...custom, `${NAMING}\n\n${prompt}`] : null;
+     if ((this.worktrees?.agent ?? ["claude"])[0].split("/").pop() !== "claude") return null;
+     return ["claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--strict-mcp-config",
+-      "--setting-sources", "", "--system-prompt", NAMING, "--", prompt];
++      "--setting-sources", "user", "--system-prompt", NAMING, "--", prompt];
+   }
+ 
+   field(state, focused, t) {
+@@ -867,7 +883,7 @@ export default class Worktree extends View {
+             .text_color(t.foreground),
+         )
+           .child(this.field(this.spaceName, this.fieldFocus === "spaceName", t))
+-          .when(Boolean(this.suggesting), (el) => el.child(div().text_size(12).text_color(t.dim).child("Naming the branch from the message…"))),
++          .when(Boolean(this.suggesting), (el) => el.child(div().text_size(12).text_color(t.dim).child("Naming the branch and the space from the message…"))),
+       )
+       .when(remove && Boolean(this.branch?.unpushed), (el) => el.child(div().text_color(t.blocked).child(`Branch ${this.branch.name} has commits that are on no other branch or remote: they will be lost.`)))
+       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))

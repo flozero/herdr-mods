@@ -20,7 +20,7 @@ const CLASSIC_COPIES = [
   { from: "mods/spaces", to: "mods/my-spaces" },
   { from: "mods/tabs", to: "mods/my-tabs" },
 ];
-const PATCHES = ["use-patched-copies", "sync-new-worktrees", "worktree-settings", "remove-locked-worktrees", "new-worktree-dialog", "new-space-here", "sync-existing-worktrees", "typed-branch-prefix", "configurable-agent", "statusbar", "worktree-skills", "worktree-parent-space", "space-status-dot"];
+const PATCHES = ["use-patched-copies", "sync-new-worktrees", "worktree-settings", "remove-locked-worktrees", "new-worktree-dialog", "new-space-here", "sync-existing-worktrees", "typed-branch-prefix", "configurable-agent", "statusbar", "worktree-skills", "worktree-parent-space", "space-status-dot", "generated-space-name"];
 const STACKS = [{ dir: "", copies: SHEET_COPIES }, { dir: "0.1.18/", copies: CLASSIC_COPIES }];
 const LAYOUT = "my-main";
 
