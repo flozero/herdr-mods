@@ -1,17 +1,18 @@
 ---
 name: workflow-linear-build
-description: "Build a Linear issue end to end, from understanding it to Released: grill, risk, spec, sub-issues, merge requests, watch, deploy, recap, cost. Use when Florent starts work on an issue (an id like ABC-123)."
+description: "Build a Linear issue end to end, from understanding it to Released: grill, risk, spec, sub-issues, merge requests, watch, deploy, recap, cost"
 argument-hint: "<Linear ID>"
 ---
 
 # Build a Linear issue
 
-Each step is a skill: Read its `../<name>/SKILL.md` (from this skill's base directory) and follow it. Go on by yourself; at ✋ stop until Florent says yes.
+check ~/.sdlc-config.json to retrieve user informations for each apps
+Each step is a skill: Read its `../<name>/SKILL.md` (from this skill's base directory) and follow it. Go on by yourself; at ✋ stop until the User says yes.
 
-1. `sdlc-linear-issue-update`: assign to Florent, **In Development**.
+1. `sdlc-linear-issue-update`: assign to the user, **In Development**.
 2. `sdlc-rebase`
 3. `sdlc-grill` ✋
-4. `sdlc-complexity` ✋
+4. `sdlc-complexity`
 5. Small and unambiguous (risk 0-1, one merge request): go to 8.
 6. `sdlc-to-spec` ✋
 7. `sdlc-to-tickets` when the spec has several merge requests.
@@ -21,7 +22,6 @@ Each step is a skill: Read its `../<name>/SKILL.md` (from this skill's base dire
 11. `sdlc-deploy` ✋
 12. `sdlc-linear-issue-update`: **Released**, and `[recap]`: what was deployed, and how and why it differs from `[spec]`.
 13. `sdlc-cleanup`
-14. `sdlc-cost`
 
 Done when the issue is Released, its `[recap]` posted, the worktrees removed and the cost saved.
 

@@ -7,8 +7,6 @@ argument-hint: "<ID>"
 
 # Review
 
-After Matt Pocock's `code-review` skill (github.com/mattpocock/skills, MIT). Conventions: `../sdlc-conventions/SKILL.md`.
-
 1. The diff: `git diff <base>...HEAD`, `git log <base>..HEAD --oneline`.
 2. Three sub-agents in parallel, fresh contexts, each given the diff command:
    - **Spec**: this merge request's part of `[spec]`: missing, partial, not asked for, done but wrong; the spec line for each.
