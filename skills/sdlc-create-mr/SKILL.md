@@ -23,7 +23,7 @@ Conventions: `../sdlc-conventions/SKILL.md`. Follow `../sdlc-florent-tone/SKILL.
 **Risk:** <dot and level> · **Confidence:** <level>, <why>
 **Check:** <how to see it works>
 
-Resume the session: `claude --resume <$CLAUDE_CODE_SESSION_ID>`
+Resume the session: `claude --resume <the id from printenv CLAUDE_CODE_SESSION_ID>`
 ```
 
 Save it to `~/.herdr/workflows/<ID>-description.md`.

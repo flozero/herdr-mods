@@ -17,7 +17,7 @@ Conventions: `../sdlc-conventions/SKILL.md`. Without Linear, a sub-issue is a pa
    ```
    It prints `path=` (the checkout) and `terminal=` (the session's `hc` address). A new branch starts from origin's default branch; in a stack,
    first `git branch <branch> <the branch below>`, then the request checks it out. The first message: the sub-issue id, its part of `[spec]`,
-   the memory file's path, "First add `claude --resume $CLAUDE_CODE_SESSION_ID` under **Sessions** in the memory file", "Follow <the absolute path of `../sdlc-build-mr/SKILL.md`>",
+   the memory file's path, "First add `cd <this worktree> && claude --resume <id>` under **Sessions** in the memory file, the id from `printenv CLAUDE_CODE_SESSION_ID`", "Follow <the absolute path of `../sdlc-build-mr/SKILL.md`>",
    and "A question or a merge request proposal: end your turn with it and wait". Write each part's branch,
    path and terminal in the memory file. Effort by risk: `medium` for 0-2, `high` for 3-4.
    A stack: each starts once the one below has its merge request. Independent ones: in parallel.
