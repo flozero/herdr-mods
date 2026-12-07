@@ -1,17 +1,18 @@
 #!/bin/sh
 # New worktree from an agent, the same flow as the dialog: setup, space, the agent with the first message.
-#   request.sh --branch <branch> [--name <space name>] [--model <claude model>] [--from <folder in the repo>] < first-message
+#   request.sh --branch <branch> [--name <space name>] [--model <claude model>] [--effort <low|medium|high|xhigh|max>] [--from <folder in the repo>] < first-message
 # Prints path=<checkout> and terminal=<hc address of the agent>. Needs Herdr open in the my-main layout.
 set -eu
 
-branch="" name="" model="" from="$PWD"
+branch="" name="" model="" effort="" from="$PWD"
 while [ $# -gt 0 ]; do
   case "$1" in
     --branch) branch=$2; shift 2 ;;
     --name) name=$2; shift 2 ;;
     --model) model=$2; shift 2 ;;
+    --effort) effort=$2; shift 2 ;;
     --from) from=$2; shift 2 ;;
-    *) echo "usage: $0 --branch <branch> [--name <space name>] [--model <model>] [--from <folder>] < first-message" >&2; exit 2 ;;
+    *) echo "usage: $0 --branch <branch> [--name <space name>] [--model <model>] [--effort <level>] [--from <folder>] < first-message" >&2; exit 2 ;;
   esac
 done
 [ -n "$branch" ] || { echo "--branch is required" >&2; exit 2; }
@@ -23,13 +24,13 @@ id="$(date +%s)-$$"
 
 python3 -I -c '
 import json, sys
-folder, branch, name, model, out = sys.argv[1:]
+folder, branch, name, model, effort, out = sys.argv[1:]
 request = {"folder": folder, "branch": branch, "name": name, "message": sys.stdin.read()}
-if model:
-    request["argv"] = ["claude", "--model", model]
+if model or effort:
+    request["argv"] = ["claude"] + (["--model", model] if model else []) + (["--effort", effort] if effort else [])
 with open(out, "w") as f:
     json.dump(request, f)
-' "$from" "$branch" "$name" "$model" "$dir/$id.tmp"
+' "$from" "$branch" "$name" "$model" "$effort" "$dir/$id.tmp"
 mv "$dir/$id.tmp" "$dir/$id.request.json"
 
 # worktree-sync takes it within 2 s, then the dialog creates it; 11 min covers its own 10.
