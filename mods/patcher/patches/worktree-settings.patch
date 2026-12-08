@@ -1,5 +1,5 @@
 diff --git a/mods/worktree/main.js b/mods/worktree/main.js
-index f636a44..6da1d03 100644
+index 9dbd1d4..02d6c98 100644
 --- a/mods/worktree/main.js
 +++ b/mods/worktree/main.js
 @@ -22,6 +22,88 @@ async function root(userHome) {
@@ -91,7 +91,7 @@ index f636a44..6da1d03 100644
  // Home as ~ (git says C:/Users/x where Windows says C:\Users\x).
  const tilde = (path, userHome) => {
    const [p, h] = [path, userHome].map((s) => s.replace(/\\/g, "/"));
-@@ -165,6 +247,8 @@ export default class Worktree extends View {
+@@ -173,6 +255,8 @@ export default class Worktree extends View {
          this.folder = props()?.folder || place(this.space()) || this.userHome;
          // The repo is set last: Enter does nothing until the warnings it consents to are known.
          const repo = await repoOf(this.folder, this.on);
@@ -100,7 +100,7 @@ index f636a44..6da1d03 100644
          if (repo && props().action === "remove") {
            this.dirty = (await git(repo.top, ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain"], this.on)).out !== "";
            this.unpushed = (await submodules(repo.top, this.on)).unpushed;
-@@ -196,6 +280,15 @@ export default class Worktree extends View {
+@@ -204,6 +288,15 @@ export default class Worktree extends View {
      cx.spawn(async (cx) => this.work(cx));
    }
  
@@ -116,7 +116,7 @@ index f636a44..6da1d03 100644
    async work(cx) {
      const remove = props()?.action === "remove";
      if (this.busy || !this.repo || (remove && !this.repo.linked)) return;
-@@ -206,6 +299,7 @@ export default class Worktree extends View {
+@@ -214,6 +307,7 @@ export default class Worktree extends View {
      try { this.error = remove ? await this.remove(cx) : await this.create(); }
      catch (error) { this.error = String(error); }
      this.busy = false;
@@ -124,7 +124,7 @@ index f636a44..6da1d03 100644
      if (!this.error) this.close();
      cx.notify();
    }
-@@ -213,14 +307,16 @@ export default class Worktree extends View {
+@@ -221,14 +315,16 @@ export default class Worktree extends View {
    async create() {
      const branch = this.text.trim();
      if (!branch) return "Type a branch name.";
@@ -143,7 +143,7 @@ index f636a44..6da1d03 100644
      return "";
    }
  
-@@ -256,6 +352,17 @@ export default class Worktree extends View {
+@@ -264,6 +360,17 @@ export default class Worktree extends View {
      const lock = checkout?.find((field) => field === "locked" || field.startsWith("locked "));
      if (lock) return lock === "locked" ? "This worktree is locked." : `This worktree is locked: ${lock.slice(7)}`;
  
@@ -161,7 +161,7 @@ index f636a44..6da1d03 100644
      if (s?.id) {
        const tabs = new Set(s.tabs.map((tab) => tab.id));
        this.closingTerminals = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
-@@ -367,9 +474,13 @@ export default class Worktree extends View {
+@@ -376,9 +483,13 @@ export default class Worktree extends View {
            : remove
              ? !r.linked
                ? "This is the repository's main checkout, not a worktree."
@@ -177,15 +177,15 @@ index f636a44..6da1d03 100644
      return v_flex()
        .id("worktree")
        .track_focus(this.handle)
-@@ -381,6 +492,7 @@ export default class Worktree extends View {
+@@ -390,6 +501,7 @@ export default class Worktree extends View {
        .text_size(13)
        .child(div().font_semibold().text_color(t.foreground).child(title))
-       .child(div().text_color(t.muted).child(detail))
+       .when(r !== null || !this.error, (el) => el.child(div().text_color(t.muted).child(detail)))
 +      .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
        .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
        .when(!remove && !blocked, (el) =>
-@@ -396,6 +508,7 @@ export default class Worktree extends View {
+@@ -405,6 +517,7 @@ export default class Worktree extends View {
              .text_color(t.foreground),
          ),
        )
