@@ -38,7 +38,7 @@ index 9e73e25..0a55c6f 100644
      } });
      return [
 diff --git a/mods/worktree/main.js b/mods/worktree/main.js
-index 2d85708..50abc8f 100644
+index 039d9b5..1be18a9 100644
 --- a/mods/worktree/main.js
 +++ b/mods/worktree/main.js
 @@ -2,7 +2,7 @@
@@ -50,7 +50,7 @@ index 2d85708..50abc8f 100644
  import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
  
  // Where a space is now: its first terminal's live folder, else where it was made.
-@@ -240,6 +240,64 @@ const NAMING = "Name a git branch after the deliverable this task asks for: what
+@@ -248,6 +248,64 @@ const NAMING = "Name a git branch after the deliverable this task asks for: what
  const toSlug = (text) => (text.trim().split("\n").pop() ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
  import { checking } from "herdr";
  
@@ -115,7 +115,7 @@ index 2d85708..50abc8f 100644
  export default class Worktree extends View {
    init(_props, cx) {
      this.on = this.space()?.machine;
-@@ -254,13 +312,18 @@ export default class Worktree extends View {
+@@ -262,13 +320,18 @@ export default class Worktree extends View {
      this.inputFocused = this.opening || Boolean(props()?.branch);
      this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
      this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
@@ -137,7 +137,7 @@ index 2d85708..50abc8f 100644
        state.on("focus", (_e, cx) => { this.fieldFocus = field; cx.notify(); });
        state.on("blur", (_e, cx) => { if (this.fieldFocus === field) this.fieldFocus = ""; cx.notify(); });
      }
-@@ -295,6 +358,7 @@ export default class Worktree extends View {
+@@ -303,6 +366,7 @@ export default class Worktree extends View {
            this.locked = await lockOf(repo.top, this.on);
          }
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
@@ -145,7 +145,7 @@ index 2d85708..50abc8f 100644
          this.repo = repo;
          cx.notify();
          // The list (and with it the filter input) only mounts once loading is
-@@ -302,7 +366,8 @@ export default class Worktree extends View {
+@@ -310,7 +374,8 @@ export default class Worktree extends View {
          // loading lands on nothing and the dialog stays keyboard-dead.
          this.handle.focus();
          if (props().action !== "remove") cx.timer.after(100, () => this.busy || this.first().focus());
@@ -155,7 +155,7 @@ index 2d85708..50abc8f 100644
        } catch (error) { this.repo = null; this.error = String(error); cx.notify(); }
      });
    }
-@@ -322,11 +387,72 @@ export default class Worktree extends View {
+@@ -330,11 +395,72 @@ export default class Worktree extends View {
        this.pending = true;
        return cx.notify();
      }
@@ -230,7 +230,7 @@ index 2d85708..50abc8f 100644
    }
  
    typedBranch() {
-@@ -429,7 +555,7 @@ export default class Worktree extends View {
+@@ -437,7 +563,7 @@ export default class Worktree extends View {
      const r = await git(this.repo.top, add, this.on, 600_000);
      if (!r.ok) return r.err || "git worktree add failed.";
      const p = props();
@@ -239,7 +239,7 @@ index 2d85708..50abc8f 100644
      const agent = p.argv ?? (task ? this.worktrees.agent : undefined);
      const setup = this.scripts("setup");
      const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
-@@ -505,8 +631,8 @@ export default class Worktree extends View {
+@@ -513,8 +639,8 @@ export default class Worktree extends View {
    key(e, cx) {
      if (e.key === "escape") return this.close();
      if (e.key === "tab" && !this.opening && props()?.action !== "remove") {
@@ -250,7 +250,7 @@ index 2d85708..50abc8f 100644
        order[(at + (e.modifiers?.shift ? order.length - 1 : 1) + order.length) % order.length].focus();
        cx.stop_propagation();
        return;
-@@ -520,6 +646,7 @@ export default class Worktree extends View {
+@@ -528,6 +654,7 @@ export default class Worktree extends View {
        return cx.notify();
      }
      if (e.key === "enter" && props()?.action === "remove") return this.go(cx);
@@ -258,7 +258,7 @@ index 2d85708..50abc8f 100644
    }
  
    renderOpen(t) {
-@@ -610,15 +737,11 @@ export default class Worktree extends View {
+@@ -619,15 +746,11 @@ export default class Worktree extends View {
      const runs = !r || blocked || !steps.length ? ""
        : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
          : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
@@ -276,9 +276,9 @@ index 2d85708..50abc8f 100644
 -      .bg(t.popover)
 -      .text_size(13)
        .child(div().font_semibold().text_color(t.foreground).child(title))
-       .child(div().text_color(t.muted).child(detail))
+       .when(r !== null || !this.error, (el) => el.child(div().text_color(t.muted).child(detail)))
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
-@@ -626,7 +749,9 @@ export default class Worktree extends View {
+@@ -635,7 +758,9 @@ export default class Worktree extends View {
        .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
        .when(remove && this.locked !== null, (el) => el.child(div().text_color(t.blocked).child(`It's locked${lockedBy(this.locked)}: removing it overrides the lock.`)))
        .when(!remove && !blocked, (el) =>
@@ -289,7 +289,7 @@ index 2d85708..50abc8f 100644
            Input.new(this.input)
              .h(32)
              .px(10)
-@@ -650,7 +775,19 @@ export default class Worktree extends View {
+@@ -659,7 +784,19 @@ export default class Worktree extends View {
            .text_color(t.dim)
            .gap(6)
            .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))

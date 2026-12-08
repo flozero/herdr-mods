@@ -226,7 +226,7 @@ index ce8fab6..66cd13b 100644
      const counts = new Map(PALETTE.map(([token]) => [token, 0]));
      for (const color of Object.values(colors)) if (counts.has(color)) counts.set(color, counts.get(color) + 1);
 diff --git a/mods/worktree/main.js b/mods/worktree/main.js
-index 50abc8f..4187834 100644
+index 1be18a9..b36739b 100644
 --- a/mods/worktree/main.js
 +++ b/mods/worktree/main.js
 @@ -2,7 +2,7 @@
@@ -238,7 +238,7 @@ index 50abc8f..4187834 100644
  import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
  
  // Where a space is now: its first terminal's live folder, else where it was made.
-@@ -233,6 +233,29 @@ function claim(branch) {
+@@ -241,6 +241,29 @@ function claim(branch) {
    setShared("worktree-sync.claims", Object.fromEntries([...claims, [branch, now]]));
  }
  
@@ -268,7 +268,7 @@ index 50abc8f..4187834 100644
  const NAMING = "Name a git branch after the deliverable this task asks for: what will exist or be changed when it is done. " +
    "Leave out how the work gets done (investigating, planning, testing, reviewing, asking first). " +
    "Start with the verb of the deliverable (create, add, fix, remove, rename, update...); never with a verb for a step (investigate, explore, plan, review, check). " +
-@@ -337,6 +360,9 @@ export default class Worktree extends View {
+@@ -345,6 +368,9 @@ export default class Worktree extends View {
      this.dirty = false;
      this.unpushed = [];
      this.locked = null;
@@ -278,7 +278,7 @@ index 50abc8f..4187834 100644
      cx.spawn(async (cx) => {
        try {
          if (this.on) {
-@@ -350,6 +376,10 @@ export default class Worktree extends View {
+@@ -358,6 +384,10 @@ export default class Worktree extends View {
          this.folder = props()?.folder || place(this.space()) || this.userHome;
          // The repo is set last: Enter does nothing until the warnings it consents to are known.
          const repo = await repoOf(this.folder, this.on);
@@ -289,7 +289,7 @@ index 50abc8f..4187834 100644
          if (repo && !this.opening) this.worktrees = await worktreeSettings(repo, this.userHome, this.on, props().action !== "remove");
          if (repo && repo.linked && props().action === "remove" && this.worktrees.deleteBranch) this.branch = await branchOf(repo.top, this.on);
          if (repo && props().action === "remove") {
-@@ -360,6 +390,7 @@ export default class Worktree extends View {
+@@ -368,6 +398,7 @@ export default class Worktree extends View {
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
          if (repo && !this.opening && props().action !== "remove") this.loadSkills(repo, cx);
          this.repo = repo;
@@ -297,7 +297,7 @@ index 50abc8f..4187834 100644
          cx.notify();
          // The list (and with it the filter input) only mounts once loading is
          // done, so the keyboard must move there now — a focus call made while
-@@ -372,6 +403,43 @@ export default class Worktree extends View {
+@@ -380,6 +411,43 @@ export default class Worktree extends View {
      });
    }
  
@@ -341,7 +341,7 @@ index 50abc8f..4187834 100644
    space() {
      const p = props() ?? {};
      return spaces().find((s) => s.id === p.space) ?? (p.folder ? { folder: p.folder, machine: p.machine ?? null, name: "" } : undefined);
-@@ -559,7 +627,9 @@ export default class Worktree extends View {
+@@ -567,7 +635,9 @@ export default class Worktree extends View {
      const agent = p.argv ?? (task ? this.worktrees.agent : undefined);
      const setup = this.scripts("setup");
      const argv = setup.length ? withSetup(setup, { repo: this.repo.main, path, branch }, agent) : agent;
@@ -351,7 +351,7 @@ index 50abc8f..4187834 100644
      run("space.new", { name: this.spaceName.value().trim(), folder: path, machine: this.on ?? "", tab: p.tab, argv, task });
      return "";
    }
-@@ -574,7 +644,10 @@ export default class Worktree extends View {
+@@ -582,7 +652,10 @@ export default class Worktree extends View {
      this.close();
      const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
      if (s) run("space.select", { id: s.id });
@@ -363,7 +363,7 @@ index 50abc8f..4187834 100644
    }
  
    async remove(cx) {
-@@ -629,6 +702,7 @@ export default class Worktree extends View {
+@@ -637,6 +710,7 @@ export default class Worktree extends View {
    }
  
    key(e, cx) {
@@ -371,7 +371,7 @@ index 50abc8f..4187834 100644
      if (e.key === "escape") return this.close();
      if (e.key === "tab" && !this.opening && props()?.action !== "remove") {
        const order = [this.message, this.input, this.spaceName, this.prefix];
-@@ -734,7 +808,8 @@ export default class Worktree extends View {
+@@ -743,7 +817,8 @@ export default class Worktree extends View {
              : `A new space on a checkout in ${tilde(this.worktrees.dir, this.userHome)}/. A branch that exists is checked out; a new one starts from origin's default branch.`;
      const blocked = !r || (remove && !r.linked);
      const steps = this.worktrees?.[remove ? "teardown" : "setup"] ?? [];
@@ -381,7 +381,7 @@ index 50abc8f..4187834 100644
        : onWindows(this.userHome) ? `${remove ? "Teardown" : "Setup"} scripts need sh, so they don't run on Windows.`
          : `${remove ? "First runs" : "Then runs"} ${steps.map((c) => c.split("\n")[0]).join(", then ")} in the checkout.`;
      const main = v_flex()
-@@ -742,7 +817,36 @@ export default class Worktree extends View {
+@@ -751,7 +826,36 @@ export default class Worktree extends View {
        .min_w(0)
        .h_full()
        .gap(10)
@@ -416,10 +416,10 @@ index 50abc8f..4187834 100644
 +            .when(Boolean(missing), (m) => m.child(row(null, none, tilde(this.loaded.main, this.userHome), "none")));
 +          return el.child(Popup.new("wt-parent-menu", trigger).anchor("top_left").when(this.parentMenu, (p) => p.content(menu)));
 +        }))
-       .child(div().text_color(t.muted).child(detail))
+       .when(r !== null || !this.error, (el) => el.child(div().text_color(t.muted).child(detail)))
        .when(Boolean(runs), (el) => el.child(div().text_size(12).text_color(t.dim).child(runs)))
        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
-@@ -781,6 +885,8 @@ export default class Worktree extends View {
+@@ -790,6 +894,8 @@ export default class Worktree extends View {
        .id("worktree")
        .track_focus(this.handle)
        .on_key_down((e, cx) => this.key(e, cx))

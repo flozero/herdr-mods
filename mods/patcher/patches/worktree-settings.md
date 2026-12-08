@@ -61,7 +61,8 @@ In `mods/worktree` → `my-worktree`:
   `if (s?.id) {` block that closes the space (Herdr 0.1.18), so before the space is closed.
 - `render()`: the Remove text ending "The branch stays.", the New one starting
   "A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/.",
-  `const blocked = …`, `.child(div().text_color(t.muted).child(detail))` and
+  `const blocked = …`, the `detail` line
+  (`.when(r !== null || !this.error, (el) => el.child(… .child(detail)))` since 0.1.20) and
   `.when(Boolean(this.error), …)`.
 
 The same settings, with `.herdr/worktree.json` instead of `.herdr/settings.json`, are in

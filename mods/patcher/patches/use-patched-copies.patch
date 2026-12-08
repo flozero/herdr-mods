@@ -85,7 +85,7 @@ index 7b1a20f..8363ac0 100644
    }
  }
 diff --git a/mods/sheet-side/main.js b/mods/sheet-side/main.js
-index aabf8b7..335d5de 100644
+index bdc76ee..ba706e8 100644
 --- a/mods/sheet-side/main.js
 +++ b/mods/sheet-side/main.js
 @@ -71,7 +71,7 @@ export default class SheetSide extends View {
@@ -95,8 +95,8 @@ index aabf8b7..335d5de 100644
 -    const openMachines = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320,
 +    const openMachines = () => openOverlay({ mod: "my-sheet-side", kind: "popup", width: 220, height: 320,
        props: { menu: "machines" } });
+     const { app, mode } = updates();
      const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
-       .relative().when(Boolean(updates().app.ready), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
 diff --git a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
 index bf88bd7..197b43d 100644
 --- a/mods/sheet-side/menus.js
@@ -124,10 +124,10 @@ index c66a37d..3764780 100644
  
    orderingDue(now, ms) {
 diff --git a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
-index 73c887b..1ace8ea 100644
+index e4d7152..18c4888 100644
 --- a/mods/sheet-tabs/main.js
 +++ b/mods/sheet-tabs/main.js
-@@ -219,7 +219,7 @@ export default class Tabs extends View {
+@@ -287,7 +287,7 @@ export default class Tabs extends View {
            if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
            else run("tab.select", { id: c.id });
          })
@@ -136,9 +136,9 @@ index 73c887b..1ace8ea 100644
          .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
            .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
          .child(div().min_w(0).max_w(170).truncate().child(name))
-@@ -269,7 +269,7 @@ export default class Tabs extends View {
-           .children(shown.map(item)))
-         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
+@@ -366,7 +366,7 @@ export default class Tabs extends View {
+         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
+       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
        .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
 -        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
 +        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 }))))
