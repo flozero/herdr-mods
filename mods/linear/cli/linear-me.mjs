@@ -318,16 +318,16 @@ async function watcher({ every, once }) {
       for (const w of onComments.filter((x) => x.id === id)) {
         const fresh = newComments(comments, w.value, me);
         if (!fresh.length) continue;
-        await hc(["send", w.terminal, wakeMessage(id, fresh)]).catch(() => {});
         await hc(["label", w.terminal, `${KINDS.comments}${id}=${fresh.at(-1).createdAt}`]).catch(() => {});
+        hc(["send", w.terminal, wakeMessage(id, fresh)]).catch(() => {});
       }
     }
     for (const w of ready.filter((x) => x.kind !== "comments")) {
       const r = await (w.kind === "mr" ? checkMr(w.value, gitlabMe) : checkPipeline(w.value)).catch(() => null);
       if (!r) continue;
       const tail = `${r.done ? "Do" : "do"} the follow-up of the skill that watches ${w.id} (sdlc-watch-mr or sdlc-deploy).`;
-      await hc(["send", w.terminal, `[linear-watch] ${w.id}: ${r.text} ${tail}`]).catch(() => {});
       await hc(["label", w.terminal, `${KINDS[w.kind]}${w.id}=${r.done ? "" : r.value}`]).catch(() => {});
+      hc(["send", w.terminal, `[linear-watch] ${w.id}: ${r.text} ${tail}`]).catch(() => {});
     }
     if (once) return;
     await new Promise((r) => setTimeout(r, every * 1000));
