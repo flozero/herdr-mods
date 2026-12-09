@@ -18,6 +18,9 @@ export function movedPath(path, from, to) {
 
 export const isInside = (path, folder) => path === folder || path.startsWith(`${folder}/`);
 
+export const isPythonEnv = (path, root) =>
+  /\/site-packages\/[^/]+\.pth$/.test(path) || /\/pyvenv\.cfg$/.test(path) || path === `${root}/.venv` || path === `${root}/venv`;
+
 // The folder a new file or folder goes in, from the row that was right-clicked: the folder itself, a file's folder, the root.
 export function folderFor(row) {
   if (!row) return "";

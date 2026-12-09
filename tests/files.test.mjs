@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { cleanPath, movedPath, folderFor, isPatch, patchHighlights, PATCH_COLORS, splitLine } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/files.js"));
+const { cleanPath, movedPath, isPythonEnv, folderFor, isPatch, patchHighlights, PATCH_COLORS, splitLine } = await import(join(dirname(fileURLToPath(import.meta.url)), "../mods/code/files.js"));
 
 test("a typed path is cleaned, and can't leave the repository", () => {
   assert.equal(cleanPath(" ./src//a.js "), "src/a.js");
@@ -37,4 +37,10 @@ test("a path typed with :line (and :column) opens there, from the repository or 
   assert.deepEqual(splitLine("/r/a/b.ts:3:", "/r"), { path: "a/b.ts", line: 3, character: null });
   assert.deepEqual(splitLine("search"), { path: "search", line: null, character: null });
   assert.deepEqual(splitLine(":12"), { path: ":12", line: null, character: null });
+});
+
+test("a .pth of the venv, its pyvenv.cfg or the venv link changing is a new Python environment; other files aren't", () => {
+  const root = "/r";
+  for (const path of ["/r/dist/uv/venvs/python-default/lib/python3.14/site-packages/pyro.pth", "/r/.venv/pyvenv.cfg", "/r/venv", "/r/.venv"]) assert.ok(isPythonEnv(path, root), path);
+  for (const path of ["/r/src/a.py", "/r/docs/site-packages/notes.md", "/r/sub/venv", "/r/a.pth"]) assert.ok(!isPythonEnv(path, root), path);
 });

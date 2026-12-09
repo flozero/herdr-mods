@@ -7,7 +7,7 @@ import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
 import { filterShortcuts } from "./shortcuts.js";
 import { deleteLines, cutLines, moveLines, duplicateLines, textChange, jumpLines } from "./lines.js";
-import { cleanPath, movedPath, isInside, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
+import { cleanPath, movedPath, isInside, isPythonEnv, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
 import { branchDiff, workingDiff, commitGraph, commitDiff, agentLabel } from "./review/local.js";
 import { lineDiff, suggestionFrom } from "./review/diff.js";
 import { findReview, publishReview, reviewThreads, replyThread, resolveThread } from "./review/forge.js";
@@ -216,6 +216,11 @@ const SERVERS = {
       if (!venv) return {};
       return { command: ["env", `VIRTUAL_ENV=${venv}`, ...command], settings: { python: { pythonPath: `${venv}/bin/python` } } };
     },
+    async environment(view) {
+      const venv = await view.findVenv();
+      const read = venv && (await exec("sh", ["-c", 'cd "$1" && pwd -P && cat pyvenv.cfg lib/*/site-packages/*.pth 2>/dev/null', "sh", venv]).catch(() => null));
+      return `${venv}\n${read?.stdout ?? ""}`;
+    },
   },
   rust: {
     command: () => ["rust-analyzer"],
@@ -381,6 +386,8 @@ const DIFF_DELETED = "#ef444430";
 const DELETED_MARK = "\u2212 ";
 const LIVE_DIFF_DELAY = 300;
 const CHANGE_DELAY = 150;
+const ENVIRONMENT_SETTLE_MS = 2000;
+const CRASH_LOOP_MS = 30000;
 const DIFF_SYNC_DELAY = 100;
 const DIFF_ADDED = "#22c55e2e";
 const DIFF_GAP = "#80808020";
@@ -1031,6 +1038,7 @@ export default class Code extends View {
     for (;;) {
       const paths = await watchFolder(root).catch(() => []);
       if (root !== this.root) return;
+      if (paths.some((path) => isPythonEnv(path, root))) this.environmentChanged("python");
       const watched = paths.filter((path) => path === root || !/\/(\.git|node_modules)(\/|$)/.test(path.slice(root.length)) || /\/\.git\/(HEAD|index)$/.test(path));
       if (!paths.length) await this.cx.sleep(2000);
       const relevant = await this.notIgnored(watched);
@@ -3230,6 +3238,7 @@ export default class Code extends View {
       const prepared = (await spec.prepare?.(this, { command, cwd, configured: Boolean(configured) })) ?? {};
       command = prepared.command ?? command;
       const settings = prepared.settings ?? {};
+      const environment = await spec.environment?.(this);
       this.setStatus(name, "starting");
       const client = await launch({
         bridge: `${MOD_DIR()}/lsp-bridge.mjs`,
@@ -3238,15 +3247,17 @@ export default class Code extends View {
         command,
         sleep: (ms) => this.cx.sleep(ms),
       });
+      let server = null;
       client.on("textDocument/publishDiagnostics", ({ uri, diagnostics }) => this.showDiagnostics(name, uri, diagnostics));
-      client.on("$/closed", () => this.setStatus(name, "stopped"));
+      client.on("$/closed", () => (server ? this.serverClosed(server) : this.setStatus(name, "stopped")));
       client.on("workspace/semanticTokens/refresh", () => this.refreshSemanticTokens(name));
       client.on("workspace/applyEdit", (params) => this.applyWorkspaceEdit(params.edit));
       await spec.connected?.(this, client);
       const capabilities = await client.initialize(this.root, (section) => lookup(settings, section), prepared.options ?? settings);
       client.notify("workspace/didChangeConfiguration", { settings });
       this.setStatus(name, "ready");
-      return { name, client, capabilities };
+      server = { name, client, capabilities, environment, readyAt: Date.now() };
+      return server;
     } catch (error) {
       this.setStatus(name, `error: ${error?.message ?? error}`);
       return null;
@@ -3256,6 +3267,37 @@ export default class Code extends View {
   setStatus(name, status) {
     this.serverStatus[name] = status;
     this.cx.notify();
+  }
+
+  environmentChanged(name) {
+    const check = (this.environmentCheck = (this.environmentCheck ?? 0) + 1);
+    this.cx.timer.after(ENVIRONMENT_SETTLE_MS, () => {
+      if (check === this.environmentCheck) this.restartOnNewEnvironment(name).catch(() => {});
+    });
+  }
+
+  async restartOnNewEnvironment(name) {
+    if (!this.servers.has(name)) return;
+    const server = await this.servers.get(name);
+    if (!server || (await SERVERS[name].environment(this)) === server.environment) return;
+    server.restarting = true;
+    this.setStatus(name, "restarting");
+    server.client.restart();
+  }
+
+  async serverClosed(server) {
+    if ((await this.servers.get(server.name)) !== server) return;
+    this.servers.delete(server.name);
+    if (!server.restarting && Date.now() - server.readyAt < CRASH_LOOP_MS) return this.setStatus(server.name, "stopped");
+    for (const document of this.documents.values()) {
+      if (!document.attached?.includes(server)) continue;
+      document.diagnosticsBy.delete(server.name);
+      document.diagnostics = [...document.diagnosticsBy.values()].flat();
+      document.state.set_diagnostics(document.diagnostics);
+      document.attached = null;
+      document.servers = this.attach(document);
+    }
+    if (!this.servers.has(server.name)) this.setStatus(server.name, "stopped");
   }
 
   async save() {

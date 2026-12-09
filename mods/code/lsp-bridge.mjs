@@ -30,7 +30,7 @@ const server = createServer((socket) => {
   clearTimeout(idle);
   sockets.add(socket);
   const client = share.add((message) => socket.write(frame(message)));
-  socket.on("data", frames((message) => share.fromClient(client, message)));
+  socket.on("data", frames((message) => (message.method === "$/herdr/restart" ? stop() : share.fromClient(client, message))));
   const gone = () => {
     if (!sockets.delete(socket)) return;
     share.remove(client);

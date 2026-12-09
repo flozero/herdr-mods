@@ -4,6 +4,7 @@ import { exec, readTextFile } from "herdr";
 
 const SEPARATOR = [13, 10, 13, 10];
 const METHOD_NOT_FOUND = -32601;
+const RESTART = "$/herdr/restart";
 
 export const fileUri = (path) => `file://${encodeURI(path)}`;
 export const uriPath = (uri) => decodeURIComponent(String(uri).replace(/^file:\/\//, ""));
@@ -119,6 +120,10 @@ export class LspClient {
     });
     this.notify("initialized", {});
     return result?.capabilities ?? {};
+  }
+
+  restart() {
+    this.notify(RESTART, null);
   }
 
   close() {
