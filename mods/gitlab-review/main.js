@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView, Popup } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, run, focused, panes, spaces, terminals, hc, exec, nextCommand, appHome, home, knownAgents, shared, setShared, window as appWindow } from "herdr";
+import { theme, props, closeOverlay, openOverlay, run, focused, panes, spaces, terminals, hc, exec, nextCommand, appHome, home, knownAgents, shared, setShared, settings, window as appWindow } from "herdr";
 import * as fs from "fs/promises";
 import { createHash } from "crypto";
 import * as gl from "./gitlab.js";
@@ -36,6 +36,7 @@ const CURSOR_BG = "#388bfd40";
 const MAX_REFS = 500;
 const JUMP_ABOVE = 6;
 const CODE_ROW = 18;
+const herdrZoom = () => Number(settings()?.zoom) || 1;
 const CODE_MARGIN = 48;
 const CODE_JUMP = 8;
 const THREADS_EVERY = 60000;
@@ -3519,11 +3520,17 @@ export default class GitlabReview extends View {
     const threads = this.shownThreads(d);
     if (!threads.length) return v_flex().flex_1().items_center().justify_center().text_color(t.dim).child(this.q() ? "No match" : "No comments yet");
     const open = this.openThreads(d);
+    const resolved = threads.filter(isResolved);
     return v_flex().id("glr-comments").flex_1().min_h(0).p(16).pb(120).gap(12).overflow_y_scrollbar()
       .when(this.local && open.length > 0, (el) => el.child(h_flex().gap(8).items_center()
         .child(div().flex_1().text_size(12).text_color(t.muted).child(`${open.length} unresolved thread${open.length > 1 ? "s" : ""}`))
         .child(this.button(t, "th-claude-all", `Send the ${open.length} unresolved to ${this.agentName()}`, (cx) => this.sendThreads(open, cx), true, !this.sending))))
-      .children(threads.map((x) => this.threadView(t, d, x)));
+      .children(threads.filter((x) => !isResolved(x)).map((x) => this.threadView(t, d, x)))
+      .when(resolved.length > 0, (el) => el
+        .child(h_flex().pt(8).gap(8).items_center()
+          .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${resolved.length} resolved`))
+          .child(div().flex_1().h(1).bg(t.border)))
+        .children(resolved.map((x) => this.threadView(t, d, x))));
   }
 
   changesView(t, d) {
@@ -3566,7 +3573,7 @@ export default class GitlabReview extends View {
       }));
     return h_flex().flex_1().min_h(0).items_start()
       .on_size_change((size, cx) => {
-        const box = size.height - 32;
+        const box = size.height / herdrZoom() - 32;
         if (this.ds && Math.abs((this.ds.box ?? 0) - box) > 0.5) { this.ds.box = box; cx.notify(); }
       })
       .child(list).child(this.diffView(t, d, file, threadsOf(file)));
@@ -3681,12 +3688,12 @@ export default class GitlabReview extends View {
     const thumbTop = thumbH ? (S.y / Math.max(1, S.content - S.view)) * (S.view - thumbH) : 0;
     return v_flex().flex_1().min_w(0).h_full().child(head)
       .child(v_flex().id(`glr-diff-${S.key}`).relative().flex_1().min_h(0).overflow_hidden()
-        .on_size_change((size, cx) => { if (Math.abs(size.height - (S.frame ?? 0)) > 0.5) { S.frame = size.height; cx.notify(); } })
-        .on_scroll_wheel((e, cx) => this.scrollDiff(-e.delta.y, cx))
+        .on_size_change((size, cx) => { const h = size.height / herdrZoom(); if (Math.abs(h - (S.frame ?? 0)) > 0.5) { S.frame = h; cx.notify(); } })
+        .on_scroll_wheel((e, cx) => this.scrollDiff(-e.delta.y / herdrZoom(), cx))
         .child(v_flex().id(`glr-diff-in-${S.key}`).flex_none().w_full().mt(-S.y).pt(4).pb(tail)
-          .on_size_change((size, cx) => { if (Math.abs(size.height - (S.inner ?? 0)) > 0.5) { S.inner = size.height; cx.notify(); } })
+          .on_size_change((size, cx) => { const h = size.height / herdrZoom(); if (Math.abs(h - (S.inner ?? 0)) > 0.5) { S.inner = h; cx.notify(); } })
           .children(items.map((it) => div().id(`di-${it.key}`).w_full().flex_none()
-            .on_size_change((size, cx) => { if (Math.abs((S.h[it.key] ?? -1) - size.height) > 0.5) { S.h[it.key] = size.height; cx.notify(); } })
+            .on_size_change((size, cx) => { const h = size.height / herdrZoom(); if (Math.abs((S.h[it.key] ?? -1) - h) > 0.5) { S.h[it.key] = h; cx.notify(); } })
             .child(it.el))))
         .when(thumbH > 0, (el) => el.child(div().absolute().top(thumbTop).right(2).w(5).h(thumbH).rounded(3).bg(t.border))));
   }
