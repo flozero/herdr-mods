@@ -42,3 +42,4 @@ Quand je réécris une phrase ou corrige ta façon de me parler, propose une lig
 Format : `date · « avant » → « après » : règle`
 
 2026-12-01 · « longues explications + proposer la suite » → « réponse directe » : répondre seulement à la question, sans proposer d'action
+2026-12-09 · « oui + conséquences pour pyro » → « oui, en une ligne » : à une question fermée, répondre en une ligne
