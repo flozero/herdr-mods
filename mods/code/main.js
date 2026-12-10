@@ -5,6 +5,7 @@ import { launch, fileUri, uriPath } from "./lsp.js";
 import { dockerLanguage } from "./docker.js";
 import { plainCompletion } from "./snippet.js";
 import { syntaxOf } from "./syntax.js";
+import { moduleOutputAt, localSource, outputIn, joinPath } from "./tofu.js";
 import { filterShortcuts } from "./shortcuts.js";
 import { deleteLines, cutLines, moveLines, duplicateLines, textChange, jumpLines } from "./lines.js";
 import { cleanPath, movedPath, isInside, isPythonEnv, folderFor, isPatch, patchHighlights, splitLine } from "./files.js";
@@ -2497,6 +2498,7 @@ export default class Code extends View {
       [target] = [answer ?? []].flat();
       if (target) break;
     }
+    target = await this.moduleOutput(document, position, target);
     const uri = target?.targetUri ?? target?.uri;
     if (!uri) {
       this.message = "No definition found";
@@ -2513,6 +2515,35 @@ export default class Code extends View {
 
   location(document) {
     return { path: document.path, range: this.realRange(document) };
+  }
+
+  async withModuleOutput(document, request, pending) {
+    const answer = await pending;
+    const [first] = [answer ?? []].flat();
+    const target = await this.moduleOutput(document, request.position, first);
+    return target === first ? answer : [target];
+  }
+
+  // tofu-ls stops `module.<name>.<output>` at the module block (tofu.js): with a local source, go on to the output in the module.
+  async moduleOutput(document, position, target) {
+    const uri = String(target?.targetUri ?? target?.uri ?? "");
+    if (!document?.language?.servers.includes("opentofu") || !uri.startsWith("file://")) return target;
+    const reference = moduleOutputAt(document.state.value().split("\n")[position.line] ?? "", position.character);
+    if (!reference) return target;
+    const path = uriPath(uri);
+    const range = target.targetRange ?? target.range;
+    const block = (await readText(path).catch(() => "")).split("\n").slice(range.start.line, range.end.line + 1).join("\n");
+    const source = localSource(block, reference.module);
+    if (!source) return target;
+    const folder = joinPath(dirname(path), source);
+    const listed = await exec("sh", ["-c", 'for f in "$1"/*.tf "$1"/*.tofu; do [ -f "$f" ] && printf "%s\\n" "$f"; done; true', "sh", folder]).catch(() => null);
+    for (const file of (listed?.stdout ?? "").split("\n").filter(Boolean)) {
+      const at = outputIn(await readText(file).catch(() => ""), reference.output);
+      if (!at) continue;
+      const name = { start: at, end: { line: at.line, character: at.character + reference.output.length } };
+      return { targetUri: fileUri(file), targetRange: name, targetSelectionRange: name, originSelectionRange: target.originSelectionRange };
+    }
+    return target;
   }
 
   goBack() {
@@ -3096,7 +3127,7 @@ export default class Code extends View {
         : undefined,
       hover: able("hoverProvider").length ? (request) => this.hoverWithValue(document, firstAnswer("hoverProvider", "textDocument/hover"), firstAnswer("definitionProvider", "textDocument/definition"), request) : undefined,
       definition: definitionAnswer
-        ? (request, cx) => (usesChord(this.pointerModifiers) ? null : definitionAnswer(request, cx))
+        ? (request, cx) => (usesChord(this.pointerModifiers) ? null : this.withModuleOutput(document, request, definitionAnswer(request, cx)))
         : undefined,
       show_document: (params) => this.open(uriPath(params.uri), params.selection),
       // The fork applies the resolved item's additionalTextEdits (the `use` it needs) and asks with ctrl-. for code actions.
