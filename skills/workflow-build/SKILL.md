@@ -1,6 +1,6 @@
 ---
 name: workflow-build
-description: "Build a change end to end without Linear: grill, risk, spec, merge requests, watch, deploy, recap, cost. Use when the User starts work that has no Linear issue (a request in his words, not an id like ABC-123)."
+description: "Build a change end to end without Linear: grill, risk, spec, merge requests, watch, deploy, recap. Use when the User starts work that has no Linear issue (a request in his words, not an id like ABC-123)."
 argument-hint: "<the request>"
 ---
 
@@ -22,9 +22,8 @@ check ~/.sdlc-config.json to retrieve user informations for each apps
 11. `sdlc-deploy` ✋
 12. **Recap**: `## [recap]` in the memory file, what was deployed and how and why it differs from `[spec]`; tell the User in a few lines.
 13. `sdlc-cleanup`
-14. `sdlc-cost`
 
-Done when the recap is written, the worktrees removed and the cost saved. The memory file stays as the record.
+Done when the recap is written and the worktrees removed. The memory file stays as the record.
 
 ## Conventions
 

@@ -1,6 +1,6 @@
 ---
 name: workflow-linear-build
-description: "Build a Linear issue end to end, from understanding it to Released: grill, risk, spec, sub-issues, merge requests, watch, deploy, recap, cost"
+description: "Build a Linear issue end to end, from understanding it to Released: grill, risk, spec, sub-issues, merge requests, watch, deploy, recap"
 argument-hint: "<Linear ID>"
 ---
 
@@ -23,7 +23,7 @@ Each step is a skill: Read its `../<name>/SKILL.md` (from this skill's base dire
 12. `sdlc-linear-issue-update`: **Released**, and `[recap]`: what was deployed, and how and why it differs from `[spec]`.
 13. `sdlc-cleanup`
 
-Done when the issue is Released, its `[recap]` posted, the worktrees removed and the cost saved.
+Done when the issue is Released, its `[recap]` posted and the worktrees removed.
 
 ## Conventions
 
