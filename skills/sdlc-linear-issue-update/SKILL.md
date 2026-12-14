@@ -8,7 +8,9 @@ argument-hint: "<ID> <what to change>"
 
 Conventions: `../sdlc-conventions/SKILL.md`.
 
-Linear goes through `node ~/.config/herdr-app/mods/linear/cli/linear-me.mjs call <tool> -` with the JSON on stdin in a quoted heredoc (`<<'EOF'`): this machine kills a `node` whose argument is about 1000 characters or more.
+Linear goes through the `linear-me` MCP tools (`mcp__linear-me__<tool>`).
+
+**Open** an issue for the user in Linear's desktop app with its absolute link (the `url` of `get_issue`, `https://linear.app/` replaced by `linear://`): `open "linear://<workspace>/issue/<ID>"`. Open it once it is created, and when a workflow starts on it; not after each change.
 
 - **Comment**: `save_comment` (`issueId`, `body`). The first line is the marker: `[grill]`, `[risk]`, `[spec]`, `[followup]`, `[recap]`, `[timeline]`, `[finding]`, `[observe]`, `[daily <YYYY-MM-DD>]`, `[handover]`. One comment per marker: when it exists (`list_comments`), update it (`id`).
 - **Status**: `list_issue_statuses` for the issue's team, then `save_issue` (`id`, `state`: the status id). No status of that name in the team: stop and say so.
@@ -21,7 +23,7 @@ Linear goes through `node ~/.config/herdr-app/mods/linear/cli/linear-me.mjs call
   - `platform-technology` (group): AWS, Kubernetes, Terraform / OpenTofu, Docker / ECR, Postgress, Cassandra, ElasticSeach, Alembic, Alexandria, Warcstore, Saturn, Istio, Sequin, Sekoia, Tailscale, Network, Certificates, SSO, Authentication, session-management, Secrets, IAM Role, S3 bucket, EC2, Virtual Machine, Gitlab, CI, Grafana / Loki, Fluentbit, Email, Nodes, MCP, N8N, Fireworks, AI Agentic, Documentation, Cost management, CloudZero, Platform Security
   - `platform-support` (group): Request, Investigation, Enhancement, Optimization, Observability
   - `alert-investigation`: an issue that comes from an alert (on-call)
-- **Issue**: `list_issues` (`query`, `team`) for one that already covers it: there is one, stop and show it to user. Else `save_issue` (`team`, `title`, `description`, `state`), assigned to the user.
+- **Issue**: `list_issues` (`query`, `team`) for one that already covers it: there is one, stop and show it to user. Else `save_issue` (`team`, `title`, `description`, `state`), assigned to the user, then open it.
 - **Sub-issue**: `save_issue` (`team`, `title`, `description`, `parentId`).
 
 Labels change with `addLabels` and `removeLabels`, never `labels` (it replaces them all).

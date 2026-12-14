@@ -1,6 +1,6 @@
 # linear
 
-`./install-linear.sh` installs `linear` (the window), `linear-current` and `linear-open` (launchers).
+Not installed anymore: `./install-linear.sh` copies only `cli/linear-me.mjs` (to `~/.config/herdr-app/herdr-mods/`, for the watchers) and removes the window, its launchers and its keys. Agents write to Linear through the `linear-me` MCP, and an issue opens in Linear's desktop app. The code below is kept as it was.
 
 ## Setup
 

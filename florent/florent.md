@@ -43,3 +43,4 @@ Format : `date · « avant » → « après » : règle`
 
 2026-12-01 · « longues explications + proposer la suite » → « réponse directe » : répondre seulement à la question, sans proposer d'action
 2026-12-09 · « oui + conséquences pour pyro » → « oui, en une ligne » : à une question fermée, répondre en une ligne
+2026-12-14 · « {node for ids in x.values() for node in ids} » → « set().union(*x.values()) » : pas de comprehension à plusieurs `for`, écrire le code le plus simple à relire
