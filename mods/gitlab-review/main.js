@@ -2960,7 +2960,7 @@ export default class GitlabReview extends View {
       .child(body)
       .child(this.composer(t, d, this.local || d.mr.state === "opened"));
     return v_flex().flex_1().min_h(0).child(tabs)
-      .child(h_flex().flex_1().min_h(0).items_stretch().child(main).child(this.sidebarView(t, d)));
+      .child(h_flex().flex_1().min_h(0).items_stretch().child(main).child(this.tab === "changes" ? this.historyView(t, d) : this.sidebarView(t, d)));
   }
 
   avatar(t, name, size = 20) {
@@ -3455,12 +3455,13 @@ export default class GitlabReview extends View {
     const resolved = isResolved(x);
     const canEdit = Boolean(this.draftable());
     const fresh = notes.some((n) => this.isFresh(n));
+    const snippet = this.tab !== "changes" ? this.lineSnippet(t, d, x, pos) : null;
     return v_flex().id(`th-${x.id}`).gap(10).p(12).rounded(8).border_1().border_color(fresh ? t.accent : t.border).bg(t.surface)
       .when(resolved, (el) => el.opacity(0.6))
       .when(Boolean(pos), (el) => el.child(h_flex().id(`th-pos-${x.id}`).gap(8).items_center().text_size(11).text_color(t.accent).cursor_pointer()
         .on_mouse_down("left", stop).on_click((_e, cx) => this.showPosition(d, pos, cx))
         .child(div().font_family(MONO).child(`${pos?.new_path ?? pos?.old_path}:${pos?.new_line ?? pos?.old_line}`))))
-      .when(this.tab !== "changes", (el) => el.child(this.lineSnippet(t, d, x, pos)))
+      .when(Boolean(snippet), (el) => el.child(snippet))
       .children(notes.map((n) => this.noteView(t, n, `n-${n.id}`, x)))
       .child(h_flex().gap(6).items_center()
         .when(resolved, (el) => el.child(this.chip(t, "resolved", t.done)))
@@ -3507,23 +3508,28 @@ export default class GitlabReview extends View {
     cx.notify();
   }
 
-  commitList(t, d) {
+  // In Changes, the right sidebar is the branch's git history: All, then each commit, newest first.
+  historyView(t, d) {
     const list = d.commits ?? [];
-    if (!list.length) return null;
-    const row = (id, sha, head, text) => h_flex().id(id).mx(4).px(8).h(26).gap(6).items_center().rounded(6).cursor_pointer().text_size(12)
+    const row = (id, sha, title, meta) => v_flex().id(id).px(10).py(6).gap(2).rounded(6).cursor_pointer()
       .when(this.commit === sha, (el) => el.bg(t.selected)).hover((s) => s.bg(this.commit === sha ? t.selected : t.hover))
       .on_mouse_down("left", stop).on_click((_e, cx) => this.pickCommit(d, sha, cx))
-      .child(div().flex_none().font_family(MONO).text_size(11).text_color(sha ? t.accent : t.foreground).child(head))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(text));
-    return v_flex().id("glr-commits").flex_none().max_h(220).pb(6).mb(4).border_b(1).border_color(t.border).overflow_y_scrollbar()
-      .child(h_flex().px(12).pt(4).pb(3).gap(6).text_size(10.5).font_semibold().text_color(t.dim).child("COMMITS").child(div().font_normal().child(String(list.length))))
-      .child(row("cm-all", null, "All", `every change · ${d.files.length} file${d.files.length === 1 ? "" : "s"}`))
-      .children(list.map((c, n) => row(`cm-${n}`, c.id, c.short_id, firstLine(c.title))));
+      .child(div().text_size(12).text_color(t.foreground).truncate().child(title))
+      .child(h_flex().gap(6).text_size(11).text_color(t.dim).overflow_hidden().whitespace_nowrap().children(meta));
+    return v_flex().id("glr-history").w(SIDEBAR_W).flex_none().min_h(0).border_l(1).border_color(t.border).bg(t.surface).overflow_y_scrollbar()
+      .px(6).py(10).gap(2)
+      .child(h_flex().px(10).pb(6).gap(6).text_size(10.5).font_semibold().text_color(t.dim).child("HISTORY").child(div().font_normal().child(`${list.length} commit${list.length === 1 ? "" : "s"}`)))
+      .child(row("cm-all", null, "All changes", [div().child(`${d.files.length} file${d.files.length === 1 ? "" : "s"}`)]))
+      .children(list.map((c, n) => row(`cm-${n}`, c.id, firstLine(c.title), [
+        div().flex_none().font_family(MONO).text_color(t.accent).child(c.short_id),
+        ...(c.author_name ? [div().truncate().child(c.author_name)] : []),
+        ...(c.created_at ? [div().flex_none().child(ago(c.created_at))] : []),
+      ])));
   }
 
   changesView(t, d) {
     const empty = (text) => h_flex().flex_1().min_h(0).items_start()
-      .child(v_flex().w(FILES_W).flex_none().h_full().min_h(0).pt(4).border_r(1).border_color(t.border).child(this.commitList(t, d)))
+      .child(v_flex().w(FILES_W).flex_none().h_full().min_h(0).border_r(1).border_color(t.border))
       .child(v_flex().flex_1().h_full().items_center().justify_center().text_color(t.dim).child(text));
     if (!this.allFiles(d).length) {
       const loading = this.commit ? this.loading.has(`commit:${this.commit}`) : this.loading.has(`diffs:${d.mr.iid}`);
@@ -3551,11 +3557,9 @@ export default class GitlabReview extends View {
       const a = pendingBy.get(f.new_path) ?? [], b = f.old_path !== f.new_path ? pendingBy.get(f.old_path) ?? [] : [];
       return a.length + b.filter((x) => !a.includes(x)).length;
     };
-    const commits = this.commitList(t, d);
     const files = v_flex().id("glr-files").flex_1().min_h(0).pb(80).overflow_y_scrollbar()
       .children(shown.map(({ f, index: n, hits }) => this.fileRow(t, d, f, n, hits, file, threadsOf, pendingOf)));
-    const list = v_flex().w(FILES_W).flex_none().h_full().min_h(0).pt(4).border_r(1).border_color(t.border)
-      .when(Boolean(commits), (el) => el.child(commits)).child(files);
+    const list = v_flex().w(FILES_W).flex_none().h_full().min_h(0).pt(4).border_r(1).border_color(t.border).child(files);
     return h_flex().flex_1().min_h(0).items_start()
       .on_size_change((size, cx) => {
         const box = size.height / herdrZoom() - 32;

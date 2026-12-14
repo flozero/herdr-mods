@@ -112,10 +112,10 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
     behind: pushed ? await count(`HEAD..${upstream}`) : 0,
     dirty: (await git(["status", "--porcelain"])).stdout.split("\n").filter(Boolean).length,
   };
-  const log = fork ? (await git(["log", "--format=%H%x09%h%x09%s", `${fork}..HEAD`])).stdout : "";
+  const log = fork ? (await git(["log", "--format=%H%x09%h%x09%an%x09%cI%x09%s", `${fork}..HEAD`])).stdout : "";
   const commits = log.split("\n").filter(Boolean).map((line) => {
-    const [id, short_id, ...title] = line.split("\t");
-    return { id, short_id, title: title.join("\t") };
+    const [id, short_id, author_name, created_at, ...title] = line.split("\t");
+    return { id, short_id, author_name, created_at, title: title.join("\t") };
   });
   return { branch, base: target, files, status, stamp, commits };
 }
