@@ -83,6 +83,8 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
   const stacked = base && `origin/${base}` !== head.stdout.trim() ? `origin/${base}` : null;
   if (stacked) await git(["fetch", "--quiet", "origin", base]);
   const target = stacked && (await git(["rev-parse", "--verify", "--quiet", stacked])).code === 0 ? stacked : head.code === 0 ? head.stdout.trim() : "origin/main";
+  // The base is fetched too: a branch rebased on a newer one than origin's ref would show the rebase's files.
+  if (!stacked) await git(["fetch", "--quiet", "origin", target.replace(/^origin\//, "")]);
   if (branch !== "HEAD") await git(["fetch", "--quiet", "origin", branch]);
   const stamp = await worktreeStamp(exec, top);
   const mb = await git(["merge-base", "HEAD", target]);
@@ -110,7 +112,19 @@ export async function branchDiff(exec, top, { untracked: maxUntracked = 200, max
     behind: pushed ? await count(`HEAD..${upstream}`) : 0,
     dirty: (await git(["status", "--porcelain"])).stdout.split("\n").filter(Boolean).length,
   };
-  return { branch, base: target, files, status, stamp };
+  const log = fork ? (await git(["log", "--format=%H%x09%h%x09%s", `${fork}..HEAD`])).stdout : "";
+  const commits = log.split("\n").filter(Boolean).map((line) => {
+    const [id, short_id, ...title] = line.split("\t");
+    return { id, short_id, title: title.join("\t") };
+  });
+  return { branch, base: target, files, status, stamp, commits };
+}
+
+// One commit's files, as branchDiff gives them.
+export async function commitDiff(exec, top, sha) {
+  const r = await exec("git", ["-C", top, "show", "--format=", "--no-color", "--no-ext-diff", ...PREFIX, "-M", sha]);
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "git show failed");
+  return splitGitDiff(r.stdout);
 }
 
 export function draftsQuestion({ iid }, drafts, files, threads = []) {

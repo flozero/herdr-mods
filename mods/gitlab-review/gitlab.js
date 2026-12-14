@@ -176,6 +176,7 @@ export const merged = (cwd, username) =>
   get(cwd, `projects/:id/merge_requests?state=merged&reviewer_username=${encodeURIComponent(username)}&order_by=merged_at&sort=desc&per_page=30`);
 
 export const commits = (cwd, iid) => all(cwd, `projects/:id/merge_requests/${iid}/commits?per_page=100`);
+export const commitDiff = (cwd, sha) => all(cwd, `projects/:id/repository/commits/${sha}/diff?per_page=100`);
 
 export const resolveDiscussion = (cwd, iid, discussionId, resolved) => send(cwd, "PUT", `${mrPath(iid)}/discussions/${discussionId}`, { resolved });
 export const setTitle = (cwd, iid, title) => send(cwd, "PUT", mrPath(iid), { title });

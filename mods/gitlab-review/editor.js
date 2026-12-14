@@ -1,6 +1,5 @@
-export const HERDR_EDITOR = "Herdr editor";
-
-export const EDITORS = ["Visual Studio Code", "Cursor", "Windsurf", "Zed", "Sublime Text", "PyCharm", "PyCharm CE", "IntelliJ IDEA", "GoLand", "WebStorm", "Nova"];
+// The editor picked here is kept in ~/.herdr/editor.json: Sentry and the status bar open files in it too.
+export const EDITORS = ["Visual Studio Code", "Zed"];
 
 const slug = (branch) => branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
 
