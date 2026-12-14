@@ -57,6 +57,16 @@ export async function installedEditors(exec) {
 
 export const openIn = (exec, app, path) => exec("open", ["-a", app, path]);
 
+// A file of the checkout at a line: the folder first (so the file opens in its window), then the editor's file URL.
+const EDITOR_URLS = { "Visual Studio Code": "vscode://file", Zed: "zed://file" };
+export async function openFileIn(exec, app, root, path, line) {
+  const r = await openIn(exec, app, root);
+  if (r.code !== 0 || !path) return r;
+  const file = `${root}/${path}`;
+  if (!EDITOR_URLS[app]) return openIn(exec, app, file);
+  return exec("open", [`${EDITOR_URLS[app]}${encodeURI(file)}${line ? `:${line}` : ""}`]);
+}
+
 const commands = (value) => (Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value] : []).map(String);
 const readJsonFile = async (readFile, file) => {
   try {

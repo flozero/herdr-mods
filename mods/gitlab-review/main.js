@@ -9,7 +9,7 @@ import { splitDetails, gitlabLinks } from "./md.js";
 import { reviewMessage, threadsMessage, branchDiff, commitDiff, worktreeStamp, draftsQuestion } from "./local.js";
 import { fetchRules, matchRules } from "./rules.js";
 import { editPoint, mentionAt, rankPeople, insertMention } from "./mention.js";
-import { branchCheckout, installedEditors, openIn, worktreeSetup } from "./editor.js";
+import { branchCheckout, installedEditors, openFileIn, openIn, worktreeSetup } from "./editor.js";
 import { agentArgv, agentName } from "./agent.js";
 import { keyLabels } from "./kbd.js";
 import { stackTree } from "./stack.js";
@@ -87,7 +87,6 @@ function ago(iso) {
   return `${Math.floor(m / 1440)}d`;
 }
 
-const agoText = (iso) => (ago(iso) === "now" ? "just now" : `${ago(iso)} ago`);
 const who = (u) => u?.username ? `@${u.username}` : "?";
 const REVIEW_STATE = {
   APPROVED: ["approved", "done"], REQUESTED_CHANGES: ["changes requested", "blocked"], REVIEWED: ["commented", "muted"],
@@ -145,7 +144,6 @@ export default class GitlabReview extends View {
     this.ignored = {};
     this.seen = {};
     this.viewed = {};
-    this.lastVisit = {};
     this.mine = {};
     this.replied = {};
     this.merged = null;
@@ -232,6 +230,8 @@ export default class GitlabReview extends View {
     this.editors = null;
     this.editor = null;
     this.editorMenu = false;
+    this.fileMenu = false;
+    this.shownResolved = new Set(); // resolved threads unfolded by a click (folded by default, as on GitLab)
     this.spacePick = null; // asking which space a new worktree's space nests under
     this.actionsMenu = false;
     this.composerMenu = null;
@@ -573,8 +573,24 @@ export default class GitlabReview extends View {
 
   openPath(app, path) { return openIn(exec, app, path); }
 
+  // In Changes, the file shown and the line of the cursor, to open in the editor.
+  fileTarget() {
+    const f = this.tab === "changes" && this.currentFile();
+    if (!f || f.deleted_file) return null;
+    const p = this.codeRange(), row = p ? f.rows[p.to] : null;
+    return { path: f.new_path, line: row ? row.new ?? row.newPos ?? null : null };
+  }
+
   toggleEditorMenu(cx) {
     this.editorMenu = !this.editorMenu;
+    this.actionsMenu = false;
+    this.fileMenu = false;
+    cx.notify();
+  }
+
+  toggleFileMenu(cx) {
+    this.fileMenu = !this.fileMenu;
+    this.editorMenu = false;
     this.actionsMenu = false;
     cx.notify();
   }
@@ -601,17 +617,21 @@ export default class GitlabReview extends View {
     action(cx);
   }
 
-  openEditor(app, cx) {
+  // The branch's checkout in the editor, or with `file` ({ path, line }) that file at that line.
+  openEditor(app, cx, file = null) {
     const mr = this.details[this.iid]?.mr;
     this.editorMenu = false;
+    this.fileMenu = false;
     cx.notify();
+    const what = file ? `${file.path}${file.line ? `:${file.line}` : ""}` : null;
+    const open = (root) => (file ? openFileIn(exec, app, root, file.path, file.line) : this.openPath(app, root));
     if (!mr) { this.say("Open a merge request first", cx, "error"); return; }
     if (this.openingEditor) { this.say(`Still opening ${mr.source_branch}…`, cx); return; }
     if (this.local) {
       this.editor = app;
       cx.spawn(async (cx) => {
-        const r = await this.openPath(app, this.top);
-        this.say(r.code === 0 ? `${this.top.split("/").pop()} opened in ${app}` : `Couldn't open it in ${app}`, cx, r.code === 0 ? "success" : "error");
+        const r = await open(this.top);
+        this.say(r.code === 0 ? `${what ?? this.top.split("/").pop()} opened in ${app}` : `Couldn't open it in ${app}`, cx, r.code === 0 ? "success" : "error");
       });
       return;
     }
@@ -635,10 +655,10 @@ export default class GitlabReview extends View {
           const setup = await worktreeSetup({ exec, readFile: fs.readFile, appHome: appHome(), userHome: home(), main, path, branch: mr.source_branch });
           if (setup.code !== 0) this.say(`Worktree setup failed: ${(setup.stderr || setup.stdout || "").trim().split("\n").pop()}`, cx, "error");
         }
-        const r = await this.openPath(app, path);
+        const r = await open(path);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "").trim() || `${app} didn't open`);
         const behind = synced && synced !== "updated" && synced !== "up to date";
-        this.say(`${created ? "Worktree created: " : ""}${mr.source_branch} opened in ${app}${synced ? ` (${synced})` : ""}`, cx, behind ? "error" : "success");
+        this.say(`${created ? "Worktree created: " : ""}${what ?? mr.source_branch} opened in ${app}${synced ? ` (${synced})` : ""}`, cx, behind ? "error" : "success");
       } catch (e) {
         this.say(`Couldn't open it in ${app}: ${e?.message ?? e}`, cx, "error");
       } finally {
@@ -733,11 +753,6 @@ export default class GitlabReview extends View {
     const notes = Math.max(0, (m.user_notes_count ?? 0) - (s.notes ?? 0));
     const other = !commits && !notes && String(m.updated_at) > String(s.updated_at);
     return commits || notes || other ? { kind: "updated", commits, notes, other, at: s.at } : { kind: "seen", at: s.at };
-  }
-
-  isFresh(n) {
-    const since = this.lastVisit[this.iid]?.at;
-    return Boolean(since) && String(n.created_at) > since && n.author?.username !== this.user?.username;
   }
 
   picked() {
@@ -999,7 +1014,7 @@ export default class GitlabReview extends View {
       side: remote ? side ?? prev?.side ?? null : null,
       commits: local?.commits ?? prev?.commits ?? [],
       commitFiles: prev?.commitFiles ?? {},
-      newCommits: [], state: side && this.user ? mySide(side, this.user.username) : null,
+      state: side && this.user ? mySide(side, this.user.username) : null,
       stack: prev?.stack ?? null,
       awards: awards ?? prev?.awards ?? null,
     };
@@ -1313,14 +1328,11 @@ export default class GitlabReview extends View {
     ]);
     if (!mr) return;
     const prev = this.details[iid];
-    const before = this.lastVisit[iid];
     const commits = prev?.commitsSha !== mr.sha ? await this.call(cx, `commits:${iid}`, () => gl.commits(this.top, iid)) : null;
-    const fresh = (list) => (!before?.sha || before.sha === mr.sha ? [] : list.findIndex((c) => c.id === before.sha) >= 0 ? list.slice(0, list.findIndex((c) => c.id === before.sha)) : list);
     if (this.iid === iid) this.markSeen(mr, cx, approvals ? Boolean(approvals.user_has_approved) : this.seen[iid]?.approved ?? false);
     this.details[iid] = {
       commits: commits ?? prev?.commits ?? [],
       commitFiles: prev?.commitFiles ?? {},
-      newCommits: commits ? fresh(commits) : prev?.newCommits ?? [],
       commitsSha: commits ? mr.sha : prev?.commitsSha ?? null,
       events: threads ? threads.flatMap((x) => x.notes.filter((n) => n.system)) : prev?.events ?? [],
       mr,
@@ -1466,7 +1478,6 @@ export default class GitlabReview extends View {
   }
 
   open(iid, cx) {
-    this.lastVisit[iid] = this.seen[iid] ?? null;
     this.jump = null;
     this.refsOpen = false;
     if (!this.iid) { this.listSearch = this.swapSearch(null); this.listSel = this.sel; }
@@ -2210,6 +2221,7 @@ export default class GitlabReview extends View {
     if (this.spacePick) { this.spacePickKey(k, cx); cx.stop_propagation(); return; }
     if (k === "cmd-r" || k === "ctrl-r") { this.reload(cx); cx.stop_propagation(); return; }
     if (this.editorMenu && k === "escape") { this.toggleEditorMenu(cx); cx.stop_propagation(); return; }
+    if (this.fileMenu && k === "escape") { this.toggleFileMenu(cx); cx.stop_propagation(); return; }
     if (this.actionsMenu && k === "escape") { this.toggleActionsMenu(cx); cx.stop_propagation(); return; }
     if (this.composerMenu && k === "escape") { this.toggleComposerMenu(this.composerMenu, cx); cx.stop_propagation(); return; }
     if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
@@ -2281,7 +2293,7 @@ export default class GitlabReview extends View {
       g: () => this.openClaude(cx),
       i: () => !this.local && this.toggleIgnore(this.iid, cx),
       o: () => this.details[this.iid]?.mr.web_url && cx.open_url(this.details[this.iid].mr.web_url),
-      e: () => (this.editor ? this.openEditor(this.editor, cx) : this.toggleEditorMenu(cx)),
+      e: () => (this.editor ? this.openEditor(this.editor, cx, this.fileTarget()) : this.fileTarget() ? this.toggleFileMenu(cx) : this.toggleEditorMenu(cx)),
       "shift-e": () => this.toggleEditorMenu(cx),
       s: () => this.tab === "changes" && this.toggleSplit(cx),
       v: () => { const f = this.tab === "changes" && this.currentFile(); if (f) this.toggleViewed(this.details[this.iid], f, cx, true); },
@@ -2545,7 +2557,7 @@ export default class GitlabReview extends View {
     const root = v_flex().id("glr-root").relative().size_full().min_h(0).bg(t.popover).text_size(13).text_color(t.foreground)
       .track_focus(this.handle)
       .on_mouse_down("left", (_e, cx) => {
-        if (this.editorMenu || this.actionsMenu || this.composerMenu) { this.editorMenu = false; this.actionsMenu = false; this.composerMenu = null; cx.notify(); }
+        if (this.editorMenu || this.fileMenu || this.actionsMenu || this.composerMenu) { this.editorMenu = false; this.fileMenu = false; this.actionsMenu = false; this.composerMenu = null; cx.notify(); }
         if (!this.composing && !this.searchFocused) this.handle.focus();
       })
       .on_key_down((e, cx) => this.onKey(e, cx));
@@ -2562,14 +2574,18 @@ export default class GitlabReview extends View {
 
   localHeader(t, d) {
     const busy = this.loading.size > 0;
-    return h_flex().h(42).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
-      .child(this.remote
-        ? div().id("h-iid").text_size(14).font_semibold().cursor_pointer().hover((s) => s.text_color(t.accent))
-          .on_mouse_down("left", stop).on_click((_e, cx) => this.copy(`!${this.remote.iid}`, cx)).child(`!${this.remote.iid}`)
-        : div().text_size(14).font_semibold().child("Branch"))
-      .child(d && this.remote ? this.titleView(t, d.mr.title) : div().flex_1().min_w(0).truncate().child(d ? this.top.split("/").pop() : this.top ?? ""))
-      .when(busy, (el) => el.child(this.spinner(t)))
-      .when(!d, (el) => el.child(this.iconButton(t, "h-refresh", "↻", (cx) => this.reload(cx))));
+    // Three parts, the tabs in the middle: the branch on the left, the spinner or refresh on the right, both as wide.
+    return h_flex().h(28).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
+      .child(h_flex().flex_1().min_w(0).gap(8).items_center()
+        .child(this.remote
+          ? div().id("h-iid").flex_none().font_semibold().cursor_pointer().hover((s) => s.text_color(t.accent))
+            .on_mouse_down("left", stop).on_click((_e, cx) => this.copy(`!${this.remote.iid}`, cx)).child(`!${this.remote.iid}`)
+          : div().flex_none().text_color(t.dim).child("Branch"))
+        .child(d && this.remote ? this.titleView(t, d.mr.title) : div().flex_1().min_w(0).truncate().child(d ? this.top.split("/").pop() : this.top ?? "")))
+      .when(Boolean(d) && Boolean(this.iid), (el) => el.child(this.tabPills(t, d, true)))
+      .child(h_flex().flex_1().min_w(0).gap(8).items_center().justify_end()
+        .when(busy, (el) => el.child(this.spinner(t)))
+        .when(!d, (el) => el.child(this.iconButton(t, "h-refresh", "↻", (cx) => this.reload(cx)))));
   }
 
   header(t, d) {
@@ -2657,16 +2673,16 @@ export default class GitlabReview extends View {
         .child(div().flex_1().min_w(0).truncate().child(label))));
   }
 
-  editorList(t) {
+  editorList(t, file = null) {
     const list = this.editors ?? [];
     const note = (text) => div().px(10).py(6).text_size(12).text_color(t.dim).child(text);
     return v_flex().id("h-editor-list").min_w(220).mt(4).p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
       .on_mouse_down("left", stop)
-      .child(div().px(10).pt(4).pb(6).text_size(11).font_semibold().text_color(t.dim).child("Open the branch in"))
+      .child(div().px(10).pt(4).pb(6).text_size(11).font_semibold().text_color(t.dim).child(file ? `Open ${file.path.split("/").pop()}${file.line ? `:${file.line}` : ""} in` : "Open the branch in"))
       .when(this.editors === null, (el) => el.child(note("Looking for editors…")))
       .when(this.editors !== null && !list.length, (el) => el.child(note("No editor found")))
       .children(list.map((app, n) => h_flex().id(`h-editor-${n}`).h(28).px(10).gap(8).items_center().rounded(6).cursor_pointer().text_size(12.5)
-        .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => this.openEditor(app, cx))
+        .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => this.openEditor(app, cx, file))
         .child(div().w(14).flex_none().text_color(t.accent).child(app === this.editor ? "✓" : ""))
         .child(app)));
   }
@@ -2732,13 +2748,13 @@ export default class GitlabReview extends View {
     const code = [["↑ ↓", "Files, or lines in the code"], ["→ / ←", "Into the code / back"], ["fn↑↓ ⌥↑↓", "8 lines"], ["⇧↑↓", "Select lines"], ["Space", "Page down"]];
     if (this.local) {
       return [["1–2 Tab", "Overview or Changes"], ...code, ["c", "Comment"], ["⌘↵", "Add to your review"], ["a", `Send the review to ${agent}`],
-        ["s", "Split / unified"], ["v", "Viewed"], ["d", "Edit the description"], ["⇧D", "Draft / ready"], ["e", "Editor"], ["/", "Search"], ["⌘R", "Refresh"]];
+        ["s", "Split / unified"], ["v", "Viewed"], ["d", "Edit the description"], ["⇧D", "Draft / ready"], ["e", "Editor (in Changes, the file at the cursor)"], ["/", "Search"], ["⌘R", "Refresh"]];
     }
     if (this.iid) {
       return [["/ ⌘F", "Search (Enter lists the matches in the code)"], ["1–2 Tab ⇧Tab", "Overview or Changes"], ...code, ["c", "Comment or write"],
         ["click", "Put the cursor on a line"], ["⇧click", "Select lines"], ["double-click", "Comment a line"],
         ["s", "Split / unified"], ["v", "Viewed"], ["y", "Copy the file's path"], ["d", "Edit the description"], ["⇧D", "Draft / ready"],
-        ["g", `Ask ${agent}`], ["i", "Ignore"], ["o", "Open in the browser"], ["e", "Editor"], ["⇧E", "Pick the editor"], ["⌘R", "Refresh"], ["Esc", "Back"]];
+        ["g", `Ask ${agent}`], ["i", "Ignore"], ["o", "Open in the browser"], ["e", "Editor (in Changes, the file at the cursor)"], ["⇧E", "Pick the editor"], ["⌘R", "Refresh"], ["Esc", "Back"]];
     }
     if (this.picked().length > 1) return [["i", `Ignore or restore the ${this.picked().length} selected`], ["Esc", "Unselect"]];
     return [["1–4 Tab ⇧Tab", "Filters"], ["p", "Whose merge requests"], ["/", "Search"], ["↑ ↓", "Move"], ["← →", "Fold or open a stack"], ["⇧↑↓", "Select several"],
@@ -2906,6 +2922,7 @@ export default class GitlabReview extends View {
       .child(h_flex().w(c.iid).flex_none().child(div().id(`mr-iid-${m.iid}`).text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.accent))
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); this.copy(`!${m.iid}`, cx); }).child(`!${m.iid}`)))
       .child(h_flex().flex_1().min_w(0).h_full().gap(8).items_center()
+        .child(div().w(8).h(8).flex_none().rounded(4).when(unread && !ignored, (el) => el.bg(t.accent)))
         .when(depth > 0, (el) => el.child(h_flex().w(depth * 26).flex_none().justify_end()
           .child(svg(`${ICON}/stacked.svg`).size(20).flex_none().text_color(t.accent))))
         .when(stacks, (el) => el.child(kids ? h_flex().id(`mr-fold-${m.iid}`).w(54).h(28).flex_none().px(7).gap(4).items_center().justify_center().rounded(5)
@@ -2922,7 +2939,7 @@ export default class GitlabReview extends View {
         .when(Boolean(stackedOn), (el) => el.child(this.chip(t, this.stackParents[stackedOn] ? `on !${this.stackParents[stackedOn].iid}` : `on ${stackedOn}`, t.accent)))
         .when(Boolean(health?.conflicts || m.has_conflicts), (el) => el.child(this.chip(t, "conflicts", t.blocked))))
       .child(activity.length ? text(c.activity, activity.join(" · "), t.accent).font_semibold()
-        : nw.at && !merged ? text(c.activity, `seen ${agoText(nw.at)}`, t.dim) : none(c.activity))
+        : none(c.activity))
       .child(review ? text(c.review, review[0], review[1]) : none(c.review))
       .child(health?.pipeline ? this.pipelineCell(t, m, health, pipeColor[health.pipeline] ?? t.muted, c.pipeline) : none(c.pipeline))
       .child(approvals ? text(c.approvals, approvals[0], approvals[1]) : none(c.approvals))
@@ -2935,23 +2952,30 @@ export default class GitlabReview extends View {
         .child(ignored ? "Restore" : "Ignore") : div().w(c.action).flex_none());
   }
 
-  mrView(t, d) {
-    if (!d) return this.waiting(t);
+  // Overview / Changes, as pills; on a local branch they sit on the header's line.
+  tabPills(t, d, small = false) {
     const q = this.q();
     const files = this.shownFiles(d), threads = this.shownThreads(d);
     const counts = {
-      description: q ? String(this.descBlocks(d).length + threads.length) : `${d.threads.length}${this.freshCount(d) ? ` · ${this.freshCount(d)} new` : ""}`,
+      description: q ? String(this.descBlocks(d).length + threads.length) : String(d.threads.length),
       changes: q ? `${files.length}/${this.allFiles(d).length}` : String(d.files.length),
     };
     const label = { description: "Overview", changes: "Changes" };
-    const tabs = h_flex().h(36).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+    return h_flex().flex_none().gap(6).items_center()
       .children(TABS.map((tab, n) => {
         const on = this.tab === tab;
-        return h_flex().id(`tab-${tab}`).h(24).px(10).gap(6).items_center().rounded(12).border_1().text_size(12).cursor_pointer()
+        return h_flex().id(`tab-${tab}`).h(small ? 20 : 24).px(small ? 8 : 10).gap(6).items_center().rounded(12).border_1().text_size(small ? 11.5 : 12).cursor_pointer()
           .border_color(on ? t.accent : t.border).bg(on ? t.selected : t.popover).text_color(on ? t.foreground : t.muted)
           .on_mouse_down("left", stop).on_click((_e, cx) => this.setTab(tab, cx))
           .child(`${n + 1}  ${label[tab]}`).child(div().text_size(10.5).text_color(t.dim).child(counts[tab]));
       }));
+  }
+
+  mrView(t, d) {
+    if (!d) return this.waiting(t);
+    const q = this.q();
+    const files = this.shownFiles(d), threads = this.shownThreads(d);
+    const tabs = h_flex().h(36).flex_none().px(12).items_center().border_b(1).border_color(t.border).child(this.tabPills(t, d));
     const body = this.refsOpen && q ? this.refsView(t, d) : this.tab === "changes" ? this.changesView(t, d) : this.descriptionView(t, d);
     const total = this.tab === "changes" ? this.allFiles(d).length : (d.mr.description ? d.mr.description.split(/\n\s*\n/).length : 0) + d.threads.length;
     const shown = this.tab === "changes" ? files.length : this.descBlocks(d).length + threads.length;
@@ -2959,7 +2983,7 @@ export default class GitlabReview extends View {
       .when(this.searchOpen || Boolean(this.query), (el) => el.child(this.searchBar(t, shown, total)))
       .child(body)
       .child(this.composer(t, d, this.local || d.mr.state === "opened"));
-    return v_flex().flex_1().min_h(0).child(tabs)
+    return v_flex().flex_1().min_h(0).when(!this.local, (el) => el.child(tabs))
       .child(h_flex().flex_1().min_h(0).items_stretch().child(main).child(this.tab === "changes" ? this.historyView(t, d) : this.sidebarView(t, d)));
   }
 
@@ -3049,8 +3073,6 @@ export default class GitlabReview extends View {
         .when(mr.state === "opened" && mr.diverged_commits_count > 0, (el) => el.child(h_flex().gap(6).items_center().flex_wrap()
           .child(this.chip(t, `${mr.diverged_commits_count} commit${mr.diverged_commits_count > 1 ? "s" : ""} behind ${mr.target_branch}`, t.blocked))
           .child(this.agentButton(t, "sa-rebase", this.rebasing ? "Asking…" : `Ask ${this.agentName()} to rebase`, (cx) => this.askRebase(cx), !this.rebasing))))
-        .when(!this.local && !this.lastVisit[mr.iid] && mr.state === "opened", (el) => el.child(h_flex().child(this.chip(t, "first visit", t.accent))))
-        .when(!this.local && Boolean(this.lastVisit[mr.iid]), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`You last looked ${agoText(this.lastVisit[mr.iid].at)}`)))
       : v_flex().w_full().gap(8).child(none(d.status?.pushed ? "No merge request for this branch yet" : "Not pushed yet, no merge request"))
         .when(this.local && !this.remote && Boolean(mr.source_branch) && mr.source_branch !== String(d.base ?? "").replace(/^origin\//, ""), (el) =>
           el.child(h_flex().child(this.button(t, "sa-create-mr", this.creatingMr ? "Opening…" : d.status?.pushed ? "Open a draft MR" : "Push and open a draft MR", (cx) => this.createMr(cx), true, !this.creatingMr))));
@@ -3103,10 +3125,6 @@ export default class GitlabReview extends View {
             .child(this.avatar(t, u.name ?? u.username, 24)))) : none("None")));
   }
 
-  freshCount(d) {
-    return d.threads.reduce((n, x) => n + humanNotes(x).filter((y) => this.isFresh(y)).length, 0);
-  }
-
   shownDrafts(d) {
     const q = this.q();
     return q ? d.drafts.filter((x) => has(x.note, q) || has(x.position?.new_path, q)) : d.drafts;
@@ -3131,27 +3149,59 @@ export default class GitlabReview extends View {
       .child(TextView.markdown(`dr-body-${x.id}`, x.note ?? "").selectable());
   }
 
-  // Below the description, as on GitLab: the pending comments, then the threads, unresolved first.
+  // Below the description, as on GitLab: the pending comments, then the activity oldest first,
+  // the threads and the system events (commits, approvals, reviewers…) on one timeline.
   discussion(t, d) {
     const q = this.q();
     const section = (text) => div().pt(10).text_size(12).font_semibold().child(text);
     const notes = this.local ? (q ? this.notes.filter((x) => has(x.note, q) || has(x.position?.new_path, q)) : this.notes) : [];
     const drafts = this.shownDrafts(d);
     const threads = this.shownThreads(d);
+    const events = q ? d.events.filter((n) => has(n.body, q) || has(n.author?.username, q)) : d.events;
     const open = threads.filter((x) => !isResolved(x));
-    const resolved = threads.filter(isResolved);
     const openAll = this.openThreads(d);
+    const items = [];
+    for (const x of threads) {
+      const first = humanNotes(x)[0];
+      items.push({ at: String(first?.created_at ?? ""), view: () => h_flex().items_start().gap(10)
+        .child(div().w(32).flex_none().flex().justify_center().child(this.avatar(t, first?.author?.name ?? first?.author?.username, 32)))
+        .child(div().flex_1().min_w(0).child(this.threadView(t, d, x, true))) });
+    }
+    for (const n of events) items.push({ at: String(n.created_at ?? ""), view: () => this.eventView(t, n) });
+    items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    const title = items.length ? `Activity${threads.length ? ` · ${open.length} unresolved` : ""}` : q ? "Nothing matches" : "No activity yet";
+    const timeline = v_flex().relative().gap(12)
+      .child(div().absolute().top(0).bottom(0).left(15).w(2).bg(t.border))
+      .children(items.map((item) => item.view()));
     return [
       ...(notes.length ? [section(`Your review for ${this.agentName()} · ${notes.length}`), ...notes.map((x) => this.draftView(t, d, x, true))] : []),
       ...(drafts.length ? [section(`Pending · ${drafts.length}`), ...drafts.map((x) => this.draftView(t, d, x))] : []),
       h_flex().pt(10).gap(8).items_center()
-        .child(div().flex_1().text_size(12).font_semibold().child(threads.length ? `Threads · ${open.length} unresolved` : q ? "No thread matches" : "No comments yet"))
+        .child(div().flex_1().text_size(12).font_semibold().child(title))
         .when(this.local && openAll.length > 0, (el) => el.child(this.button(t, "th-claude-all", `Send the ${openAll.length} unresolved to ${this.agentName()}`, (cx) => this.sendThreads(openAll, cx), true, !this.sending))),
-      ...open.map((x) => this.threadView(t, d, x)),
-      ...(resolved.length ? [h_flex().pt(8).gap(8).items_center()
-        .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${resolved.length} resolved`))
-        .child(div().flex_1().h(1).bg(t.border)), ...resolved.map((x) => this.threadView(t, d, x))] : []),
+      ...(items.length ? [timeline] : []),
     ];
+  }
+
+  // A system note, as on GitLab: a small icon on the line, then "Name @user did this · 2h", the commits below "added N commits".
+  eventView(t, n) {
+    const body = String(n.body ?? "");
+    const commits = [];
+    for (const m of body.matchAll(/<li>([\s\S]*?)<\/li>/g)) commits.push(m[1].replace(/<[^>]+>/g, "").trim());
+    const what = firstLine(body.replace(/<[^>]+>/g, " "), 200);
+    const [icon, color] = /commit/.test(what) ? ["⎇", t.muted] : /^approved/.test(what) ? ["✓", t.done] : /unapproved|requested changes/.test(what) ? ["±", t.blocked]
+      : /resolved/.test(what) ? ["✓", t.done] : /merged/.test(what) ? ["⇄", t.accent] : /changed|edited/.test(what) ? ["✎", t.muted]
+      : /review|assign/.test(what) ? ["@", t.muted] : /label/.test(what) ? ["#", t.muted] : ["•", t.dim];
+    return h_flex().id(`ev-${n.id}`).items_start().gap(10)
+      .child(div().w(32).flex_none().flex().justify_center()
+        .child(div().size(22).rounded(11).border_1().border_color(t.border).bg(t.popover).flex().items_center().justify_center().text_size(11).text_color(color).child(icon)))
+      .child(v_flex().flex_1().min_w(0).pt(3).gap(2)
+        .child(h_flex().gap(4).items_center().flex_wrap().text_size(12).text_color(t.muted)
+          .child(div().font_semibold().text_color(t.foreground).child(n.author?.name ?? who(n.author)))
+          .when(Boolean(n.author?.name), (el) => el.child(div().text_color(t.dim).child(who(n.author))))
+          .child(div().child(what))
+          .child(div().text_color(t.dim).child(`· ${ago(n.created_at)}`)))
+        .children(commits.slice(0, 20).map((c, i) => div().id(`ev-${n.id}-${i}`).truncate().text_size(11.5).text_color(t.dim).child(`• ${c}`))));
   }
 
   descBlocks(d) {
@@ -3173,7 +3223,6 @@ export default class GitlabReview extends View {
     const q = this.q();
     const text = q ? this.descBlocks(d).join("\n\n---\n\n") || "_No match in the description_" : d.mr.description?.trim() || "_No description_";
     return v_flex().id("glr-desc").flex_1().min_h(0).p(16).pb(120).gap(14).overflow_y_scrollbar()
-      .when(!q, (el) => el.child(this.newsPanel(t, d)))
       .when(!q, (el) => el.child(h_flex().gap(8).items_center()
         .child(div().flex_1().child(d.awards ? this.reactionsRow(t, `mr-${d.mr.iid}`, d.awards.mrId, d.awards.mr) : div()))
         .child(this.button(t, "desc-edit", "Edit description  d", (cx) => this.editDescription(cx)))))
@@ -3181,56 +3230,16 @@ export default class GitlabReview extends View {
       .children(this.discussion(t, d));
   }
 
-  newsPanel(t, d) {
-    const visit = this.lastVisit[d.mr.iid];
-    if (!visit) return div();
-    const me = this.user?.username;
-    const since = visit.at;
-    const replies = repliesTo(d.threads, me, since);
-    const replyIds = new Set(replies.map((r) => r.note.id));
-    const others = d.threads.flatMap((x) => humanNotes(x).filter((n) => this.isFresh(n) && !replyIds.has(n.id)).map((note) => ({ thread: x, note })));
-    const events = d.events.filter((n) => String(n.created_at) > since && n.author?.username !== me && !/^added \d+ commit/.test(n.body ?? ""));
-    const commits = d.newCommits ?? [];
-    const empty = !replies.length && !others.length && !events.length && !commits.length;
-    const where = (x) => {
-      const p = humanNotes(x)[0]?.position;
-      return p ? `${p.new_path ?? p.old_path}:${p.new_line ?? p.old_line}` : "the merge request";
-    };
-    const line = (id, icon, color, head, text, action) => h_flex().id(id).gap(8).items_start().px(8).py(5).rounded(6).text_size(12)
-      .when(Boolean(action), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click((_e, cx) => action(cx)))
-      .child(div().w(16).flex_none().text_color(color).child(icon))
-      .child(div().flex_none().font_semibold().child(head))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(text));
-    const group = (title, n, rows) => n ? v_flex().gap(2)
-      .child(div().text_size(11).font_semibold().text_color(t.dim).child(`${title} · ${n}`)).children(rows) : null;
-    const toComments = (cx) => this.setTab("description", cx);
-    return v_flex().gap(10).p(12).rounded(8).border_1().border_color(empty ? t.border : t.accent).bg(t.surface)
-      .child(h_flex().gap(8).items_center()
-        .child(div().text_size(12.5).font_semibold().child("Since your last visit"))
-        .child(div().text_size(11.5).text_color(t.dim).child(agoText(visit.at))))
-      .when(empty, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing new")))
-      .children([
-        group("Replies to you", replies.length, replies.map((r, n) => line(`nw-r-${n}`, "↩", t.blocked, who(r.note.author),
-          `on ${where(r.thread)}: ${firstLine(r.note.body)}`, toComments))),
-        group("New comments", others.length, others.map((r, n) => line(`nw-c-${n}`, "💬", t.accent, who(r.note.author),
-          `on ${where(r.thread)}: ${firstLine(r.note.body)}`, toComments))),
-        group("New commits", commits.length, [
-          ...commits.slice(0, 10).map((c, n) => line(`nw-k-${n}`, "⎇", t.done, c.short_id, firstLine(c.title), (cx) => { this.setTab("changes", cx); this.pickCommit(d, c.id, cx); })),
-        ]),
-        group("Activity", events.length, events.slice(0, 10).map((n, i) => line(`nw-e-${i}`, "•", t.dim, who(n.author), firstLine(n.body), null))),
-      ].filter(Boolean));
-  }
-
-  noteView(t, n, key, x = null) {
+  noteView(t, n, key, x = null, avatar = true) {
     const mine = Boolean(x) && Boolean(this.draftable()) && n.author?.username === this.user?.username;
     const editing = this.noteEdit?.id === n.id;
     const link = (id, label, action, color = t.dim) => div().id(id).text_size(11).text_color(color).cursor_pointer().hover((s) => s.text_color(t.foreground))
       .on_mouse_down("left", stop).on_click((_e, cx) => action(cx)).child(label);
-    return v_flex().gap(4)
-      .child(h_flex().gap(8).items_center().text_size(11.5)
-        .child(div().font_semibold().child(who(n.author)))
-        .child(div().text_color(t.dim).child(ago(n.created_at)))
-        .when(this.isFresh(n), (el) => el.child(this.chip(t, "new since your last visit", t.accent)))
+    const note = v_flex().flex_1().min_w(0).gap(4)
+      .child(h_flex().gap(4).items_center().text_size(12)
+        .child(div().font_semibold().child(n.author?.name ?? who(n.author)))
+        .when(Boolean(n.author?.name), (el) => el.child(div().text_color(t.dim).child(who(n.author))))
+        .child(div().text_color(t.dim).child(`· ${ago(n.created_at)}`))
         .when(mine && !editing, (el) => el.child(div().flex_1())
           .child(link(`${key}-edit`, "Edit", (cx) => this.editNote(n, cx)))
           .child(link(`${key}-del`, this.noteEdit?.deleting === n.id ? "Click again to delete" : "Delete", (cx) => this.removeNoteFromThread(x, n, cx),
@@ -3243,6 +3252,8 @@ export default class GitlabReview extends View {
           .child(this.button(t, `${key}-save`, "Save  ⌘↵", (cx) => this.saveNote(cx), true)))))
       .when(!editing, (el) => el.children(this.markdownView(t, key, n.body ?? "", this.details[this.iid])))
       .when(Boolean(x) && !String(n.id).startsWith("pending-"), (el) => el.child(this.reactionsRow(t, key, `gid://gitlab/Note/${n.id}`, this.details[this.iid]?.awards?.notes?.[String(n.id)] ?? [])));
+    if (!avatar) return note;
+    return h_flex().items_start().gap(8).child(this.avatar(t, n.author?.name ?? n.author?.username, 24)).child(note);
   }
 
   reactionsRow(t, key, awardable, list) {
@@ -3448,23 +3459,40 @@ export default class GitlabReview extends View {
     cx.notify();
   }
 
-  threadView(t, d, x) {
+  // As on GitLab: a card with the notes, the replies under a line; folded to one line when resolved (a click unfolds it).
+  // In the timeline (`gutter`), the first note's avatar is on the line, left of the card.
+  threadView(t, d, x, gutter = false) {
     const notes = humanNotes(x);
     const first = notes[0];
     const pos = first.position;
     const resolved = isResolved(x);
     const canEdit = Boolean(this.draftable());
-    const fresh = notes.some((n) => this.isFresh(n));
+    const where = pos ? `${pos.new_path ?? pos.old_path}:${pos.new_line ?? pos.old_line}` : null;
+    const by = x.notes.find((n) => n.resolved_by)?.resolved_by;
+    const toggle = (cx) => { const next = new Set(this.shownResolved); if (next.has(x.id)) next.delete(x.id); else next.add(x.id); this.shownResolved = next; cx.notify(); };
+    const resolvedLine = h_flex().id(`th-fold-${x.id}`).gap(6).items_center().text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click((_e, cx) => toggle(cx))
+      .child(div().flex_none().text_color(t.dim).child(this.shownResolved.has(x.id) ? "▾" : "▸"))
+      .child(div().flex_none().text_color(t.done).child("✓"))
+      .child(div().flex_1().min_w(0).truncate().child(`Resolved${by ? ` by ${by.name ?? who(by)}` : ""}${notes.length > 1 ? ` · ${notes.length - 1} repl${notes.length > 2 ? "ies" : "y"}` : ""}`));
+    if (resolved && !this.shownResolved.has(x.id)) {
+      return v_flex().id(`th-${x.id}`).gap(4).px(12).py(8).rounded(8).border_1().border_color(t.border).bg(t.surface)
+        .child(h_flex().gap(4).items_center().text_size(12)
+          .child(div().flex_none().font_semibold().child(first.author?.name ?? who(first.author)))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${where ? `started a thread on ${where}` : "commented"} · ${ago(first.created_at)}`)))
+        .child(resolvedLine);
+    }
     const snippet = this.tab !== "changes" ? this.lineSnippet(t, d, x, pos) : null;
-    return v_flex().id(`th-${x.id}`).gap(10).p(12).rounded(8).border_1().border_color(fresh ? t.accent : t.border).bg(t.surface)
-      .when(resolved, (el) => el.opacity(0.6))
-      .when(Boolean(pos), (el) => el.child(h_flex().id(`th-pos-${x.id}`).gap(8).items_center().text_size(11).text_color(t.accent).cursor_pointer()
-        .on_mouse_down("left", stop).on_click((_e, cx) => this.showPosition(d, pos, cx))
-        .child(div().font_family(MONO).child(`${pos?.new_path ?? pos?.old_path}:${pos?.new_line ?? pos?.old_line}`))))
-      .when(Boolean(snippet), (el) => el.child(snippet))
-      .children(notes.map((n) => this.noteView(t, n, `n-${n.id}`, x)))
-      .child(h_flex().gap(6).items_center()
-        .when(resolved, (el) => el.child(this.chip(t, "resolved", t.done)))
+    return v_flex().id(`th-${x.id}`).rounded(8).border_1().border_color(t.border).bg(t.surface)
+      .when(resolved, (el) => el.child(div().px(12).py(8).border_b(1).border_color(t.border).child(resolvedLine)))
+      .child(v_flex().gap(10).p(12)
+        .when(Boolean(pos), (el) => el.child(h_flex().id(`th-pos-${x.id}`).gap(8).items_center().text_size(11).text_color(t.accent).cursor_pointer()
+          .on_mouse_down("left", stop).on_click((_e, cx) => this.showPosition(d, pos, cx))
+          .child(div().font_family(MONO).child(where))))
+        .when(Boolean(snippet), (el) => el.child(snippet))
+        .child(this.noteView(t, first, `n-${first.id}`, x, !gutter)))
+      .children(notes.slice(1).map((n) => div().px(12).py(10).border_t(1).border_color(t.border).child(this.noteView(t, n, `n-${n.id}`, x))))
+      .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1())
         .when(canEdit && Boolean(pos?.new_line) && !resolved && notes.some((n) => SUGGESTION.test(n.body ?? "")), (el) => {
           const n = notes.find((y) => SUGGESTION.test(y.body ?? ""));
@@ -3593,6 +3621,16 @@ export default class GitlabReview extends View {
           .when(pending === 0 && count > 0, (el) => el.child(div().flex_none().text_size(10.5).text_color(posted > 0 ? t.done : t.dim).child(`${count} thread${count > 1 ? "s" : ""}`)));
   }
 
+  // "Open in" on the file's header: the file, at the cursor's line, in VS Code or Zed.
+  fileOpenButton(t) {
+    const trigger = h_flex().id("open-file").flex_none().h(20).px(6).gap(4).items_center().rounded(5).border_1().border_color(this.fileMenu ? t.accent : t.border)
+      .text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click((_e, cx) => this.toggleFileMenu(cx))
+      .child("↗ Open in  ▾").child(div().text_color(t.dim).child("e"));
+    return Popup.new("open-file-menu", trigger).anchor("top_left")
+      .when(this.fileMenu, (el) => el.content(this.editorList(t, this.fileTarget())));
+  }
+
   diffView(t, d, file, threads) {
     const mode = (key, label) => h_flex().id(`dm-${key}`).h(22).px(8).items_center().rounded(5).text_size(11.5).cursor_pointer()
       .bg((key === "split") === this.split ? t.selected : t.popover).text_color((key === "split") === this.split ? t.foreground : t.muted)
@@ -3606,7 +3644,8 @@ export default class GitlabReview extends View {
         .child(h_flex().id("copy-path").flex_none().h(20).px(6).gap(4).items_center().rounded(5).border_1().border_color(t.border)
           .text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click((_e, cx) => this.copy(file.new_path, cx))
-          .child("⧉ Copy").child(div().text_color(t.dim).child("y"))))
+          .child("⧉ Copy").child(div().text_color(t.dim).child("y")))
+        .when(!file.deleted_file, (el) => el.child(this.fileOpenButton(t))))
       .when(Boolean(this.commit), (el) => el.child(this.chip(t, `commit ${this.commit.slice(0, 8)} only`, t.accent)))
       .child(h_flex().flex_none().p(2).gap(2).rounded(7).border_1().border_color(t.border).child(mode("unified", "Unified")).child(mode("split", "Split  s")));
     if (file.too_large || file.collapsed || !file.rows.length) {
