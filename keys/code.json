@@ -1,4 +1,0 @@
-{
-  "global": { "cmd-e": "mod.open:code-pane", "cmd-shift-e": "mod.open:code-open" },
-  "terminal": { "cmd-shift-e": "mod.open:code-open" }
-}

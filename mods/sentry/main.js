@@ -44,6 +44,15 @@ const load = (k, d) => STORE.get(k, d);
 const save = (k, v) => STORE.set(k, v);
 let platform;
 const kbd = (text) => keyLabels(text, (platform ??= appWindow()?.platform));
+// The editor picked in GitLab Review (~/.herdr/editor.json), else the first of VS Code and Zed installed.
+const EDITOR_URLS = { "Visual Studio Code": "vscode://file", Zed: "zed://file" };
+async function editorApp() {
+  let app = null;
+  try { app = JSON.parse(await fs.readFile(`${home()}/.herdr/editor.json`, "utf8"))?.app ?? null; } catch { app = null; }
+  if (EDITOR_URLS[app]) return app;
+  for (const name of Object.keys(EDITOR_URLS)) if ((await exec("open", ["-Ra", name]).catch(() => null))?.code === 0) return name;
+  return null;
+}
 const tilde = (p) => String(p ?? "").replace(home(), "~");
 
 export default class Sentry extends View {
@@ -574,12 +583,21 @@ export default class Sentry extends View {
     this.say(`Copied ${what}: ${text}`, cx, "success");
   }
 
-  openUrl(url, cx) { if (/^https?:\/\//.test(url ?? "")) cx.open_url(url); }
+  openUrl(url, cx) {
+    if (!/^https?:\/\//.test(url ?? "")) return;
+    const app = String(url).replace(/^https:\/\/linear\.app\//, "linear://");
+    if (app === url || (platform ??= appWindow()?.platform) !== "macos") return cx.open_url(url);
+    exec("open", [app]).then((r) => r?.code === 0 || exec("open", [url]), () => exec("open", [url])).catch(() => null);
+  }
 
   openFrame(f, repo, cx) {
     if (!f?.path || !repo) return;
-    const space = spaces().find((s) => !s.machine && s.folder && f.path.startsWith(`${s.folder}/`)) ?? spaces().find((s) => s.active);
-    run("tab.new", { ...(space ? { space: space.id } : {}), name: `Code · ${f.path.split("/").pop()}`, mod: "code", props: { root: repo.folder, path: f.path, line: f.line ?? 1 } });
+    cx.spawn(async (cx) => {
+      const app = await editorApp();
+      if (!app) { this.say("Neither VS Code nor Zed is installed", cx, "error"); return; }
+      const r = await exec("open", [`${EDITOR_URLS[app]}${f.path}:${f.line ?? 1}`]).catch(() => null);
+      if (r?.code !== 0) this.say(`Couldn't open ${f.path.split("/").pop()} in ${app}`, cx, "error");
+    });
   }
 
   closeMenus() { this.pop = null; this.actionsOpen = false; this.picker = null; }

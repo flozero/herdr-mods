@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const COPIES = ["code", "linear", "sentry", "gitlab-review"].map((m) => join(here, "../mods", m, "shortcuts.js"));
+const COPIES = ["linear", "sentry", "gitlab-review"].map((m) => join(here, "../mods", m, "shortcuts.js"));
 const { filterShortcuts } = await import(COPIES[0]);
 
 const ROWS = [["⌘R", "Refresh"], ["r", "Reply"], ["⇧R", "Resolve"], ["Esc", "Close"], ["⌘↵", "Add to your review"], ["ctrl-shift-h", "Show the shortcuts"], ["p", "Priorité"]];

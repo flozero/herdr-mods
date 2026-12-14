@@ -33,7 +33,7 @@ Made on top of: `worktree-skills`.
   as before. `rows()` forgets an entry once neither its parent nor a space on its folder
   is open.
 
-The GitLab review (Open the review, Open in the Herdr editor, Ask the agent) writes `worktree.parents`
+The GitLab review (Open the review, Open in an editor, Ask the agent) writes `worktree.parents`
 too: with several spaces on the repo it asks which one, the shown space (or the one it nests
 under) first. Worktree spaces made elsewhere (Sync worktrees, a
 worktree added by hand) have no parent and go under the repo's first space.
@@ -70,4 +70,4 @@ worktree added by hand) have no parent and go under the repo's first space.
   "under app · space 2 ▾". Open it, pick space 1, ⌘↵: it nests under A.
 - Pick a space of another repo (herdr-app): the title says "New worktree of herdr-app", the
   line under it its worktrees folder; ⌘↵ makes it there, under that space.
-- From B, the GitLab review's Open in the Herdr editor on a new branch: it asks, space 2 first; ↵: its space nests under B.
+- From B, the GitLab review's Open in an editor on a new branch: it asks, space 2 first; ↵: its space nests under B.

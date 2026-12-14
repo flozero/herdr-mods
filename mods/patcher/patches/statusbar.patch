@@ -26,7 +26,7 @@ new file mode 100644
 index 0000000..79fe99a
 --- /dev/null
 +++ b/mods/workspace-status/context.js
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,124 @@
 +import { exec, appHome, shared, setShared } from "herdr";
 +
 +export const KEY = "statusbar.context";
@@ -102,7 +102,7 @@ index 0000000..79fe99a
 +async function linearPart(branch) {
 +  const ids = issueCandidates(branch);
 +  if (!ids.length) return null;
-+  const cli = `${appHome()}/mods/linear/cli/linear-me.mjs`;
++  const cli = `${appHome()}/herdr-mods/linear-me.mjs`;
 +  const calls = JSON.stringify(ids.map((id) => ({ tool: "get_issue", args: { id } })));
 +  const r = await exec("node", [cli, "batch", calls], { timeout: 60000 }).catch(() => null);
 +  if (!r || r.code !== 0) return undefined;
@@ -138,6 +138,19 @@ index 0000000..79fe99a
 +export function contextFor(root) {
 +  return (shared(KEY) ?? {})[root] ?? null;
 +}
++
++// The editor picked in GitLab Review (~/.herdr/editor.json), else the first of VS Code and Zed installed.
++const EDITORS = ["Visual Studio Code", "Zed"];
++export async function openInEditor(path) {
++  const saved = await exec("sh", ["-c", 'cat "$HOME/.herdr/editor.json" 2>/dev/null']).catch(() => null);
++  let app = null;
++  try { app = JSON.parse(saved?.stdout || "{}").app ?? null; } catch { app = null; }
++  if (!EDITORS.includes(app)) {
++    app = null;
++    for (const name of EDITORS) if ((await exec("open", ["-Ra", name]).catch(() => null))?.code === 0) { app = name; break; }
++  }
++  return app ? exec("open", ["-a", app, path]).catch(() => null) : null;
++}
 diff --git a/mods/workspace-status/main.js b/mods/workspace-status/main.js
 index a933964..2597d50 100644
 --- a/mods/workspace-status/main.js
@@ -147,7 +160,7 @@ index a933964..2597d50 100644
  import { h_flex } from "gpui-base";
 -import { spaces, agents, theme, run, window, keys } from "herdr";
 +import { spaces, agents, theme, run, window, keys, exec, panes } from "herdr";
-+import { contextFor, fetchContext, publish } from "./context.js";
++import { contextFor, fetchContext, publish, openInEditor } from "./context.js";
 +
 +const TICK = 3000;
 +const EVERY = 60000;
@@ -156,7 +169,7 @@ index a933964..2597d50 100644
  
  function formatShortcut(keys, mac) {
    const labels = mac
-@@ -50,6 +56,127 @@ function formatShortcut(keys, mac) {
+@@ -50,6 +56,121 @@ function formatShortcut(keys, mac) {
  }
  
  export default class WorkspaceStatus extends View {
@@ -263,17 +276,11 @@ index a933964..2597d50 100644
 +    run("tab.new", { name, mod, props });
 +  }
 +
-+  openIssue(id) {
-+    for (const space of spaces()) {
-+      const tab = space.tabs.find((candidate) => panes().some((pane) => pane.tab === candidate.id && pane.mod === "linear"));
-+      if (tab) {
-+        run("space.select", { id: space.id });
-+        run("tab.select", { id: tab.id });
-+        run(`linear.open:${id}`);
-+        return;
-+      }
-+    }
-+    run("tab.new", { name: "Linear", mod: "linear", props: { open: id } });
++  openIssue(issue) {
++    if (!issue.url) return;
++    const mac = window()?.platform === "macos";
++    const url = mac ? issue.url.replace(/^https:\/\/linear\.app\//, "linear://") : issue.url;
++    exec(mac ? "open" : "xdg-open", [url]).catch(() => null);
 +  }
 +
 +    link(t, id, content, onClick) {
@@ -284,7 +291,7 @@ index a933964..2597d50 100644
    // The palette key as actually bound, not a hardcoded one; without a
    // binding the hint stays useful ("commands") instead of lying.
    hint(t) {
-@@ -64,9 +191,25 @@ export default class WorkspaceStatus extends View {
+@@ -64,9 +185,25 @@ export default class WorkspaceStatus extends View {
      const list = agents();
      const needs = list.filter(a => a.status === "blocked").length;
      const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
@@ -296,7 +303,7 @@ index a933964..2597d50 100644
        .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
 -      .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
 +      .when(Boolean(shown), el => el.child(root
-+        ? this.link(t, "sb-branch", branch, () => this.openTab(`Code · ${base(root)}`, "code", { root }))
++        ? this.link(t, "sb-branch", branch, () => openInEditor(root))
 +        : branch))
 +      .when(Boolean(mr) && Boolean(root), el => el.child(this.link(t, "sb-mr", h_flex().gap(6).items_center()
 +        .child(div().text_color(t.foreground).child(`!${mr.iid}`))
@@ -307,7 +314,7 @@ index a933964..2597d50 100644
 +      .when(Boolean(issue), el => el.child(this.link(t, "sb-issue", h_flex().gap(6).items_center()
 +        .child(div().text_color(t.foreground).child(issue.id))
 +        .when(Boolean(issue.state), el => el.child(div().child(issue.state))),
-+        () => this.openIssue(issue.id))))
++        () => this.openIssue(issue))))
        .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
          .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
        .child(div().flex_1())
