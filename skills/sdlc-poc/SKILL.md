@@ -17,7 +17,7 @@ Conventions: `../sdlc-conventions/SKILL.md`.
    EOF
    ```
    It prints `path=` and `terminal=`: write both in the memory file.
-3. Build only what answers the question: no tests beyond that, no cleanup, no merge request, never pushed. Commit as you go so the branch keeps it.
+3. Build only what answers the question: no tests beyond that, no cleanup, no merge request, never pushed. Each piece that works: ✋ **Commit** (conventions), so the branch keeps it.
 4. Past the limit: stop and tell the User where it stands.
 
 Done when the memory file has the answer (yes, no, or what it costs), what surprised you, and the branch; the User has the answer in three lines. Then remove only a worktree this skill made: close its space (`hc kill <terminal>`) and `git worktree remove` (the branch stays); the one the User opened himself stays.

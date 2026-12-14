@@ -12,6 +12,6 @@ argument-hint: "<ID>"
    - **Spec**: this merge request's part of `[spec]`: missing, partial, not asked for, done but wrong; the spec line for each.
    - **Standards**: the repository's (`CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, linter configs), then `../sdlc-florent-style/SKILL.md`; the repository wins; skip what tooling enforces.
    - **Security**: secrets, injection, unchecked input, permissions, data in logs or errors.
-3. Fix the real findings, commit.
+3. Fix the real findings, then ✋ **Commit** (`../sdlc-conventions/SKILL.md`).
 
 Done when the memory file has the **confidence** (low, medium, high) that it does what the spec says and breaks nothing, why, and each finding left with its reason.
