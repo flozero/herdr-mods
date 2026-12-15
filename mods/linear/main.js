@@ -2244,7 +2244,10 @@ export default class Linear extends View {
     if (this.mode === "detail") this.stack.forEach((id, n) => {
       const issue = this.details[id]?.issue ?? this.cache[id];
       const last = n === this.stack.length - 1;
-      crumbs.push({ key: `i-${n}`, label: last && issue?.title ? `${id}  ${issue.title}` : id, go: last ? null : (cx) => this.toStack(n, cx) });
+      // The open issue's crumb is its title: a click edits it.
+      const edit = last && this.canWrite && issue?.title ? (cx) => this.editIssue(id, cx, "title") : null;
+      crumbs.push({ key: `i-${n}`, label: last && issue?.title ? `${id}  ${issue.title}` : id, go: last ? edit : (cx) => this.toStack(n, cx),
+        copy: last && issue?.url ? (cx) => this.copy(issue.url, "URL", cx) : null });
     });
     const sep = () => div().flex_none().text_size(13).text_color(t.dim).child("›");
     const items = [];
@@ -2257,6 +2260,13 @@ export default class Linear extends View {
         .when(Boolean(c.go), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click((_e, cx) => c.go(cx)))
         .child(div().min_w(0).truncate().child(c.label)));
+      // After the open issue: copy its Linear link (as ctrl-y).
+      if (c.copy) {
+        items.push(h_flex().id("bc-copy").flex_none().size(24).items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(T().copyLink)
+          .on_mouse_down("left", stop).on_click((_e, cx) => c.copy(cx))
+          .child(svg(`${ICON}/copy.svg`).size(14)));
+      }
       if (c.fav) {
         const on = this.favorites.some((x) => x.id === c.fav.id);
         items.push(h_flex().id("bc-fav").flex_none().size(24).items_center().justify_center().rounded(6).cursor_pointer()
@@ -3031,21 +3041,16 @@ export default class Linear extends View {
     const narrow = this.width < NARROW;
     const maxW = Math.max(160, this.width - 40 - (narrow ? 0 : SIDEBAR_W));
 
-    const titleRow = () => h_flex().gap(10).items_center()
-      .child(this.button(t, "d-back", tr.back, (cx) => this.back(cx)))
-      .child(div().id("d-ident").flex_none().text_size(12).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click((_e, cx) => this.copy(issue.identifier, "ID", cx)).child(issue.identifier))
-      .child(div().flex_1().min_w(0).child(editing && this.issueEdit.field === "title"
-        ? h_flex().id(`e-title-${id}`).h(38).px(8).items_center().rounded(6).border_1().bg(t.background)
-          .border_color(t.accent).on_mouse_down("left", stop)
-          .child(Input.new(this.titleInput).flex_1().h_full().text_size(17).font_semibold())
-        : this.editable(t, `d-title-wrap-${id}`, id, "title",
-          TextView.markdown(`d-title-${id}`, `## ${issue.title.replace(/[\\`*_[\]#]/g, "\\$&")}`).selectable())));
+    // The title shows in the breadcrumb; here only its field, while it is edited (a click on the breadcrumb's title).
+    const titleEditing = editing && this.issueEdit.field === "title";
+    const titleRow = () => h_flex().id(`e-title-${id}`).h(38).px(8).items_center().rounded(6).border_1().bg(t.background)
+      .border_color(t.accent).on_mouse_down("left", stop)
+      .child(Input.new(this.titleInput).flex_1().h_full().text_size(17).font_semibold());
 
     const divider = (label) => h_flex().gap(10).items_center().pt(6).text_size(11.5).font_semibold().text_color(t.dim)
       .child(div().child(label)).child(div().flex_1().h(1).bg(t.border));
 
-    const items = [{ key: "top", el: () => v_flex().gap(14).child(titleRow()).when(narrow, (el) => el.child(this.sidebarView(t, issue, id, true))) }];
+    const items = [{ key: "top", el: () => v_flex().gap(14).when(titleEditing, (el) => el.child(titleRow())).when(narrow, (el) => el.child(this.sidebarView(t, issue, id, true))) }];
     const bodyEdit = editing && this.issueEdit.field === "body";
     if (bodyEdit) items.push({ key: "edit", el: () => this.issueEditor(t, id) });
     else if (!secs.length) items.push({ key: "nobody", el: () => this.editable(t, `d-nobody-${id}`, id, "body",
@@ -3188,8 +3193,7 @@ export default class Linear extends View {
       .when(this.actionsOpen, (el) => el.child(v_flex().id("d-actions-menu").p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
         .child(this.menuRow(t, "d-act-worktree", false, (cx) => { this.actionsOpen = false; this.openStart(issue, cx); })
           .child(div().flex_1().child(tr.startWorktree)))
-        .child(this.menuRow(t, "d-act-copy-link", false, (cx) => { this.actionsOpen = false; this.copy(issue.url, "URL", cx); })
-          .child(div().flex_1().child(tr.copyLink)))))
+))
       // The agent: one wide button (status, then where it runs) that goes to its tab; its branch below.
       .when(Boolean(link), (el) => el.child(v_flex().gap(6)
         .child(this.agentBadge(t, link, `db-${id}`, true).flex_1().w_full().h(36).px(10).gap(7).text_size(13).bg(t.raised)

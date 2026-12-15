@@ -47,7 +47,7 @@ A mod is a folder with a `mod.json` and a `main.js` that Herdr runs as a panel, 
 Each group installs alone (`./install-<group>.sh`) and has its README: what it does, its config, keys and requirements.
 
 - [worktree-installation](mods/worktree-new/README.md): Herdr's worktree dialog, patched (by the [patcher](mods/patcher/README.md)): a first message to the agent of several lines, a sidebar of skills to start it with, a suggested branch, setup and teardown. `cmd-shift-n` / `cmd-shift-o` (Linux `ctrl-alt-n` / `ctrl-alt-o`), only in the `my-main` layout.
-- linear-installation: only `linear-me.mjs`, the CLI behind the merge request and pipeline watchers and the footer's issue, copied to `~/.config/herdr-app/herdr-mods/`. Agents write to Linear through the `linear-me` MCP, and a Linear issue opens in Linear's desktop app (`linear://`). The Linear window ([mods/linear](mods/linear/README.md)) stays in the repo, not installed: the installer removes it and its keys.
+- [linear-installation](mods/linear/README.md): Linear issues, and Work with the agent on one (it opens New worktree, filled in from the issue). `cmd-i` / `cmd-shift-i` (Linux `ctrl-shift-i` / `ctrl-alt-i`). Also copies `linear-me.mjs`, the CLI behind the merge request and pipeline watchers, to `~/.config/herdr-app/herdr-mods/`.
 - [gitlab-review-installation](mods/gitlab-review/README.md): review GitLab merge requests with `glab`. `cmd-shift-g` (Linux `ctrl-alt-g`).
 - [sentry-installation](mods/sentry/README.md): Sentry issues through Sentry's MCP. `cmd-s` / `cmd-shift-s` (Linux `ctrl-shift-s` / `ctrl-alt-s`).
 - [http-installation](mods/http/README.md): an HTTP client in a pane, with variables and an MCP for the agent to write requests. `cmd-shift-h` (Linux `ctrl-alt-h`).
