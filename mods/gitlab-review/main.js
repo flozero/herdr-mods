@@ -214,6 +214,11 @@ export default class GitlabReview extends View {
     this.peopleInput.on("focus", (_e, cx) => { this.peopleFocused = true; cx.notify(); });
     this.peopleInput.on("blur", (_e, cx) => { this.peopleFocused = false; cx.notify(); });
     this.peoplePick = null;
+    this.jobFind = InputState.new({ placeholder: "Search the jobs" });
+    this.jobFind.on("change", (_e, cx) => cx.notify());
+    this.jobFind.on("submit", (_e, cx) => { const j = this.stageJobs()[0]; if (j) { this.stageMenu = null; this.handle.focus(); this.openLink(this.jobUrl(j), cx); } });
+    this.jobFind.on("focus", (_e, cx) => { this.jobFindFocused = true; cx.notify(); });
+    this.jobFind.on("blur", (_e, cx) => { this.jobFindFocused = false; cx.notify(); });
     this.titleEdit = null;
     this.titleInput = InputState.new({ placeholder: "Title" });
     this.titleInput.on("submit", (_e, cx) => this.saveTitle(cx));
@@ -231,6 +236,8 @@ export default class GitlabReview extends View {
     this.editor = null;
     this.editorMenu = false;
     this.fileMenu = false;
+    this.stageMenu = null; // the pipeline stage whose jobs are listed
+    this.jobs = {}; // by merge request (the details' key): { id: pipeline id, list }
     this.shownResolved = new Set(); // resolved threads unfolded by a click (folded by default, as on GitLab)
     this.spacePick = null; // asking which space a new worktree's space nests under
     this.actionsMenu = false;
@@ -248,7 +255,7 @@ export default class GitlabReview extends View {
   }
 
   keepFocus() {
-    if (props()?.overlay || this.shortcuts || this.composing || this.searchFocused || this.descFocused || this.peopleFocused || this.titleFocused || this.noteFocused) return;
+    if (props()?.overlay || this.shortcuts || this.composing || this.searchFocused || this.descFocused || this.peopleFocused || this.titleFocused || this.noteFocused || this.jobFindFocused) return;
     const f = focused();
     const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
     const was = this.lastPane;
@@ -896,7 +903,13 @@ export default class GitlabReview extends View {
     this.notes = (await this.readStore(notesFile()))[this.top] ?? [];
     await this.loadBranch(cx);
     cx.spawn(async (cx) => this.loadRules(cx));
-    cx.spawn(async (cx) => { if (await this.findRemote(cx)) await this.loadBranch(cx); });
+    // Until the branch's merge request is found, the sidebar keeps a placeholder for its status and pipeline.
+    this.lookingUp = true;
+    cx.spawn(async (cx) => {
+      const found = await this.findRemote(cx).finally(() => { this.lookingUp = false; });
+      if (found) await this.loadBranch(cx);
+      else cx.notify();
+    });
   }
 
   async findRemote(cx) {
@@ -986,12 +999,12 @@ export default class GitlabReview extends View {
 
   async loadBranch(cx) {
     const iid = this.iid, remote = this.remote;
-    const [local, mr, threads, drafts, approvals, side, awards] = await Promise.all([
+    const [local, mr, threads, drafts, pipe, side, awards] = await Promise.all([
       this.call(cx, "local", () => this.localDiff()),
       remote ? this.call(cx, `mr:${remote.iid}`, () => gl.mergeRequest(this.top, remote.iid)) : null,
       remote ? this.call(cx, `threads:${remote.iid}`, () => gl.discussions(this.top, remote.iid)) : null,
       remote ? this.call(cx, `drafts:${remote.iid}`, () => gl.drafts(this.top, remote.iid)) : null,
-      remote ? this.call(cx, `approvals:${remote.iid}`, () => gl.approvals(this.top, remote.iid)) : null,
+      remote && this.project ? this.call(cx, `pipe:${remote.iid}`, () => gl.mrPipeline(this.top, this.project.path_with_namespace, remote.iid)) : null,
       remote && this.project ? this.call(cx, `side:${remote.iid}`, () => gl.sidebar(this.top, this.project.path_with_namespace, remote.iid)) : null,
       remote && this.project ? gl.awards(this.top, this.project.path_with_namespace, remote.iid).catch(() => null) : null,
     ]);
@@ -1010,7 +1023,7 @@ export default class GitlabReview extends View {
       linear: threads ? linearIssues(threads) : prev?.linear ?? [],
       events: threads ? threads.flatMap((x) => x.notes.filter((n) => n.system)) : prev?.events ?? [],
       drafts: drafts ?? prev?.drafts ?? [],
-      approvals: approvals ?? prev?.approvals ?? null,
+      approvals: this.approvalsOf(side) ?? prev?.approvals ?? null,
       side: remote ? side ?? prev?.side ?? null : null,
       commits: local?.commits ?? prev?.commits ?? [],
       commitFiles: prev?.commitFiles ?? {},
@@ -1018,6 +1031,7 @@ export default class GitlabReview extends View {
       stack: prev?.stack ?? null,
       awards: awards ?? prev?.awards ?? null,
     };
+    if (pipe) this.jobs = { ...this.jobs, [iid]: { id: pipe.id, list: pipe.list } };
     cx.notify();
     const shown = mr ?? prev?.mr ?? pseudo;
     if (shown.source_branch && Date.now() - (this.stackAt?.[shown.source_branch] ?? 0) > STACK_EVERY) {
@@ -1312,28 +1326,32 @@ export default class GitlabReview extends View {
     this.mine = { ...this.mine, [iid]: { approved: false, state: null, commented: false, ...this.mine[iid], ...change } };
   }
 
+  // Every call starts at once, the stack too when the list already knows the merge request; the page shows them together.
   async loadMr(cx, iid) {
     if (this.local) return this.loadBranch(cx);
-    const [mr, files, threads, drafts, approvals, side, awards] = await Promise.all([
-      this.call(cx, `mr:${iid}`, () => gl.mergeRequest(this.top, iid)).then((mr) => {
-        if (mr) this.loadStack(mr).then((stack) => { if (this.details[iid]) { this.details[iid].stack = stack; cx.notify(); } else this.pendingStack = { iid, stack }; });
-        return mr;
-      }),
+    const path = this.project.path_with_namespace;
+    const prev = this.details[iid];
+    const mrCall = this.call(cx, `mr:${iid}`, () => gl.mergeRequest(this.top, iid));
+    const known = [...this.mrs, ...this.authored, ...(this.merged ?? [])].find((m) => String(m.iid) === String(iid));
+    const stackCall = (known ? Promise.resolve(known) : mrCall).then((m) => (m ? this.loadStack(m) : prev?.stack ?? null)).catch(() => prev?.stack ?? null);
+    const [mr, files, threads, drafts, pipe, side, awards, commits, stack] = await Promise.all([
+      mrCall,
       this.call(cx, `diffs:${iid}`, () => gl.diffs(this.top, iid)),
       this.call(cx, `threads:${iid}`, () => gl.discussions(this.top, iid)),
       this.call(cx, `drafts:${iid}`, () => gl.drafts(this.top, iid)),
-      this.call(cx, `approvals:${iid}`, () => gl.approvals(this.top, iid)),
-      this.call(cx, `side:${iid}`, () => gl.sidebar(this.top, this.project.path_with_namespace, iid)),
-      gl.awards(this.top, this.project.path_with_namespace, iid).catch(() => null),
+      this.call(cx, `pipe:${iid}`, () => gl.mrPipeline(this.top, path, iid)),
+      this.call(cx, `side:${iid}`, () => gl.sidebar(this.top, path, iid)),
+      gl.awards(this.top, path, iid).catch(() => null),
+      this.call(cx, `commits:${iid}`, () => gl.commits(this.top, iid)),
+      stackCall,
     ]);
     if (!mr) return;
-    const prev = this.details[iid];
-    const commits = prev?.commitsSha !== mr.sha ? await this.call(cx, `commits:${iid}`, () => gl.commits(this.top, iid)) : null;
+    const approvals = this.approvalsOf(side);
     if (this.iid === iid) this.markSeen(mr, cx, approvals ? Boolean(approvals.user_has_approved) : this.seen[iid]?.approved ?? false);
+    if (pipe) this.jobs = { ...this.jobs, [iid]: { id: pipe.id, list: pipe.list } };
     this.details[iid] = {
       commits: commits ?? prev?.commits ?? [],
       commitFiles: prev?.commitFiles ?? {},
-      commitsSha: commits ? mr.sha : prev?.commitsSha ?? null,
       events: threads ? threads.flatMap((x) => x.notes.filter((n) => n.system)) : prev?.events ?? [],
       mr,
       files: files ? files.map((f) => ({ ...f, rows: parseDiff(f.diff) })) : prev?.files ?? [],
@@ -1343,20 +1361,31 @@ export default class GitlabReview extends View {
       approvals: approvals ?? prev?.approvals ?? null,
       state: side ? mySide(side, this.user.username) : prev?.state ?? null,
       side: side ?? prev?.side ?? null,
-      stack: this.pendingStack?.iid === iid ? this.pendingStack.stack : prev?.stack ?? null,
+      stack,
       awards: awards ?? prev?.awards ?? null,
     };
-    if (this.pendingStack?.iid === iid) this.pendingStack = null;
     cx.notify();
   }
 
+  // What the approve button needs, from the sidebar's GraphQL (the REST approvals call is slow).
+  approvalsOf(side) {
+    if (!side || !this.user) return null;
+    return { user_has_approved: side.approvedBy.includes(this.user.username), user_can_approve: side.canApprove ?? undefined };
+  }
+
+  // A job's page, or its child pipeline's for a trigger job.
+  jobUrl(j) {
+    const host = String(this.details[this.iid]?.mr?.web_url ?? "").match(/^https?:\/\/[^/]+/)?.[0] ?? "";
+    return `${host}${j.downstream_path ?? j.web_path ?? ""}`;
+  }
+
   async reloadReview(cx, iid, withApprovals = true) {
-    const [threads, drafts, approvals, side] = await Promise.all([
+    const [threads, drafts, side] = await Promise.all([
       this.call(cx, `threads:${iid}`, () => gl.discussions(this.top, iid)),
       this.call(cx, `drafts:${iid}`, () => gl.drafts(this.top, iid)),
-      withApprovals ? this.call(cx, `approvals:${iid}`, () => gl.approvals(this.top, iid)) : null,
       withApprovals ? this.call(cx, `side:${iid}`, () => gl.sidebar(this.top, this.project.path_with_namespace, iid)) : undefined,
     ]);
+    const approvals = this.approvalsOf(side);
     const d = this.details[iid];
     if (!d) return;
     if (threads) { d.threads = threads.filter((x) => humanNotes(x).length); d.linear = linearIssues(threads); }
@@ -2222,6 +2251,8 @@ export default class GitlabReview extends View {
     if (k === "cmd-r" || k === "ctrl-r") { this.reload(cx); cx.stop_propagation(); return; }
     if (this.editorMenu && k === "escape") { this.toggleEditorMenu(cx); cx.stop_propagation(); return; }
     if (this.fileMenu && k === "escape") { this.toggleFileMenu(cx); cx.stop_propagation(); return; }
+    if (this.stageMenu && k === "escape") { this.stageMenu = null; this.handle.focus(); cx.notify(); cx.stop_propagation(); return; }
+    if (this.jobFindFocused) return; // typing in the stage's job search
     if (this.actionsMenu && k === "escape") { this.toggleActionsMenu(cx); cx.stop_propagation(); return; }
     if (this.composerMenu && k === "escape") { this.toggleComposerMenu(this.composerMenu, cx); cx.stop_propagation(); return; }
     if (k === "ctrl-shift-h" || (this.shortcuts && k === "escape")) { this.toggleShortcuts(cx); cx.stop_propagation(); return; }
@@ -2557,7 +2588,7 @@ export default class GitlabReview extends View {
     const root = v_flex().id("glr-root").relative().size_full().min_h(0).bg(t.popover).text_size(13).text_color(t.foreground)
       .track_focus(this.handle)
       .on_mouse_down("left", (_e, cx) => {
-        if (this.editorMenu || this.fileMenu || this.actionsMenu || this.composerMenu) { this.editorMenu = false; this.fileMenu = false; this.actionsMenu = false; this.composerMenu = null; cx.notify(); }
+        if (this.editorMenu || this.fileMenu || this.actionsMenu || this.composerMenu || this.stageMenu) { this.editorMenu = false; this.fileMenu = false; this.actionsMenu = false; this.composerMenu = null; this.stageMenu = null; cx.notify(); }
         if (!this.composing && !this.searchFocused) this.handle.focus();
       })
       .on_key_down((e, cx) => this.onKey(e, cx));
@@ -2602,6 +2633,16 @@ export default class GitlabReview extends View {
       .when(Boolean(d) && Boolean(this.ignored[this.iid]), (el) => el.child(this.chip(t, "ignored")))
       .when(!d, (el) => el.child(this.iconButton(t, "h-refresh", "↻", (cx) => this.reload(cx))))
       .when(Boolean(props()?.overlay), (el) => el.child(this.iconButton(t, "h-close", svg(`${ICON}/close.svg`).size(13), () => this.dismiss())));
+  }
+
+  // A grey block that pulses where something is loading.
+  skeleton(t, w, h = 10, r = 4) {
+    return div().w(w).h(h).flex_none().rounded(r).bg(t.border).loop("opacity", { from: 0.35, to: 0.9, period: 1200 });
+  }
+
+  // Lines of skeleton, for a block of text that is loading.
+  skeletonLines(t, widths, h = 10) {
+    return v_flex().w_full().gap(8).children(widths.map((w) => this.skeleton(t, w, h)));
   }
 
   spinner(t) {
@@ -2816,20 +2857,23 @@ export default class GitlabReview extends View {
   pipelineCell(t, m, health, color, w) {
     const host = String(m.web_url ?? "").match(/^https?:\/\/[^/]+/)?.[0];
     const url = host && health.pipelinePath ? `${host}${health.pipelinePath}` : String(m.web_url ?? "").replace(/\/?$/, "/pipelines");
-    return h_flex().id(`mr-pipe-${m.iid}`).w(w).flex_none().h(22).px(6).gap(6).items_center().rounded(5)
+    const cell = h_flex().id(`mr-pipe-${m.iid}`).w(w).flex_none().h(22).px(6).gap(6).items_center().rounded(5)
       .text_size(11.5).text_color(color).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); this.openLink(url, cx); })
+      .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); this.openLink(url, cx); });
+    // As in the merge request: one circle per stage.
+    if (health.stages?.length) {
+      return cell.px(4).gap(2).overflow_hidden().children(health.stages.map((st, n) => {
+        const [icon, look] = this.jobLook(t, st.status);
+        return div().id(`mr-pipe-${m.iid}-${n}`).flex_none().tooltip(`${st.name}: ${st.status.replace(/_/g, " ")}`)
+          .child(svg(`${ICON}/ci-${icon}.svg`).size(15).text_color(look));
+      }));
+    }
+    return cell
       .child(div().size(7).flex_none().rounded(4).bg(color))
       .child(div().flex_1().min_w(0).truncate().child(health.pipeline))
       .child(div().flex_none().text_color(t.dim).child("↗"));
   }
 
-  linkChip(t, id, text, color, url) {
-    return h_flex().id(`lc-${id}`).flex_none().h(20).px(8).items_center().rounded(10).border_1().border_color(color ?? t.border)
-      .text_size(11).text_color(color ?? t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop).on_click((_e, cx) => this.openLink(url, cx))
-      .child(text);
-  }
 
   chip(t, text, color) {
     return div().flex_none().h(20).px(8).rounded(10).border_1().border_color(color ?? t.border).text_size(11).text_color(color ?? t.muted).child(text);
@@ -2837,8 +2881,18 @@ export default class GitlabReview extends View {
 
   waiting(t) {
     const error = this.status?.level === "error" && !this.loading.size ? this.status.text : null;
+    if (!error) {
+      return h_flex().flex_1().min_h(0).items_start()
+        .child(v_flex().flex_1().min_w(0).p(16).gap(18)
+          .child(h_flex().gap(8).children([90, 70].map((w) => this.skeleton(t, w, 24, 12))))
+          .child(this.skeletonLines(t, [520, 460, 500, 300]))
+          .child(this.skeletonLines(t, [480, 380]))
+          .children([0, 1].map(() => h_flex().gap(10).items_start().child(this.skeleton(t, 32, 32, 16))
+            .child(v_flex().flex_1().p(12).gap(8).rounded(8).border_1().border_color(t.border).child(this.skeleton(t, 160)).child(this.skeletonLines(t, [360, 260]))))))
+        .child(v_flex().w(SIDEBAR_W).flex_none().h_full().p(12).gap(18).border_l(1).border_color(t.border).bg(t.surface)
+          .children([[120], [140, 100], [110]].map((rows) => v_flex().gap(8).child(this.skeleton(t, 60, 8)).child(this.skeletonLines(t, rows)))));
+    }
     return v_flex().flex_1().items_center().justify_center().gap(6).px(24).text_color(t.dim)
-      .when(!error, (el) => el.child("Loading…"))
       .when(Boolean(error), (el) => el.child(div().text_color(t.blocked).text_center().child(error)).child(div().text_size(11.5).child("⌘R to try again")));
   }
 
@@ -2872,7 +2926,7 @@ export default class GitlabReview extends View {
 
   // The list is a table: one column per kind of tag, named in the header.
   cols() {
-    return { iid: 60, activity: 170, review: 116, pipeline: 96, approvals: 84, author: 120, when: 52, action: 64 };
+    return { iid: 60, activity: 170, review: 116, pipeline: 120, approvals: 84, author: 120, when: 52, action: 64 };
   }
 
   listHeader(t, stacks) {
@@ -2994,7 +3048,7 @@ export default class GitlabReview extends View {
 
   person(t, u, right = null) {
     const me = u.username === this.user?.username;
-    return h_flex().id(`sp-${u.username}`).w_full().h(26).gap(8).items_center().rounded(6).px(4).cursor_pointer().hover((s) => s.bg(t.hover))
+    return h_flex().id(`sp-${u.username}`).w_full().h(26).gap(8).items_center().cursor_pointer().hover((s) => s.opacity(0.8))
       .on_mouse_down("left", stop).on_click((_e, cx) => cx.open_url(`https://gitlab.com/${u.username}`))
       .child(this.avatar(t, u.name ?? u.username))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(me ? t.accent : t.foreground).when(me, (el) => el.font_semibold())
@@ -3018,15 +3072,119 @@ export default class GitlabReview extends View {
       .child(content);
   }
 
-  pipelineChip(t, mr) {
-    const st = mr.head_pipeline.status;
-    return this.linkChip(t, "pipeline", `pipeline ${st} ↗`, st === "success" ? t.done : st === "failed" ? t.blocked : null,
-      mr.head_pipeline.web_url ?? `${mr.web_url}/pipelines`);
+  // As on GitLab's merge request: the pipeline's status (a click opens it), then one circle per stage; a click on a stage
+  // lists its jobs, the failed first, and a click on a job opens it in the browser.
+  pipelineView(t, d) {
+    const mr = d.mr, pipe = mr.head_pipeline;
+    const stages = this.stages(d);
+    const circle = (st, size = 18) => {
+      const [icon, color] = this.jobLook(t, st);
+      return svg(`${ICON}/ci-${icon}.svg`).size(size).flex_none().text_color(color);
+    };
+    const jobRow = (j) => h_flex().id(`job-${j.id}`).h(26).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().text_size(12)
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+      .on_click((_e, cx) => { this.stageMenu = null; this.handle.focus(); this.openLink(this.jobUrl(j), cx); })
+      .child(circle(this.jobStatus(j), 16))
+      .child(div().flex_1().min_w(0).truncate().child(j.name))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(this.jobStatus(j).replace(/_/g, " ")));
+    const stageButton = (stage) => {
+      const st = this.stageStatus(stage.jobs);
+      const open = this.stageMenu === stage.name;
+      return div().id(`stage-${stage.name}`).flex_none().rounded(10).cursor_pointer().when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+        .tooltip(`${stage.name}: ${st.replace(/_/g, " ")}`).on_mouse_down("left", stop)
+        .on_click((_e, cx) => this.toggleStage(open ? null : stage.name, cx))
+        .child(circle(st, 20));
+    };
+    // The open stage's jobs, under the circles: drawn in the sidebar itself so its list scrolls like the others.
+    const openStage = stages.find((x) => x.name === this.stageMenu);
+    const shown = openStage ? this.stageJobs() : [];
+    const panel = openStage && v_flex().id("stage-panel").w_full().p(4).gap(2).rounded(8).border_1().border_color(t.border).bg(t.popover)
+      .on_mouse_down("left", stop)
+      .child(h_flex().px(6).pt(2).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim)
+        .child(openStage.name).child(div().flex_1().font_normal().child(String(openStage.jobs.length)))
+        .child(div().id("stage-close").cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop)
+          .on_click((_e, cx) => this.toggleStage(null, cx)).child(svg(`${ICON}/close.svg`).size(11))))
+      .when(openStage.jobs.length > 6, (el) => el.child(h_flex().h(26).flex_none().px(8).items_center().rounded(6).border_1()
+        .border_color(this.jobFindFocused ? t.accent : t.border).bg(t.background)
+        .on_mouse_down("left", stop).child(Input.new(this.jobFind).flex_1().h_full().text_size(12))))
+      // The wrapper keeps the wheel for the job list: the sidebar under it doesn't scroll too.
+      .child(div().id("stage-jobs-wrap").w_full().flex_none().on_scroll_wheel(stop)
+        .child(v_flex().id(`stage-jobs-${openStage.name}`).w_full().h(Math.max(1, Math.min(shown.length, 10)) * 26).overflow_y_scrollbar()
+          .children(shown.map(jobRow))
+          .when(!shown.length, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(t.dim).child("No job matches")))));
+    const st = pipe.status;
+    return v_flex().w_full().gap(6)
+      .child(h_flex().id("pipe-open").gap(6).items_center().text_size(12).cursor_pointer().hover((s) => s.text_color(t.accent))
+        .on_mouse_down("left", stop).on_click((_e, cx) => this.openLink(pipe.web_url ?? `${mr.web_url}/pipelines`, cx))
+        .child(circle(st, 16))
+        .child(div().text_color(this.jobLook(t, st)[1]).child(`Pipeline ${st.replace(/_/g, " ")}`))
+        .child(div().text_color(t.dim).child(`#${pipe.id} ↗`)))
+      .when(this.jobs[this.iid]?.id !== pipe.id, (el) => el.child(h_flex().gap(6).items_center().children([0, 1, 2, 3, 4].map(() => this.skeleton(t, 18, 18, 9)))))
+      .when(stages.length > 0, (el) => el.child(h_flex().gap(0).items_center().flex_wrap()
+        .children(stages.flatMap((stage, n) => [
+          ...(n ? [div().w(6).h(1).flex_none().bg(t.border)] : []),
+          stageButton(stage),
+        ]))))
+      .when(Boolean(panel), (el) => el.child(panel));
   }
 
+  toggleStage(name, cx) {
+    this.stageMenu = name;
+    this.jobFind.set_value("");
+    const stage = name && this.stages(this.details[this.iid]).find((x) => x.name === name);
+    if (stage && stage.jobs.length > 6) cx.timer.after(0, () => this.jobFind.focus());
+    else this.handle.focus();
+    cx.notify();
+  }
+
+  // The head pipeline's jobs grouped by stage, in the pipeline's order.
+  stages(d) {
+    const pipe = d?.mr?.head_pipeline;
+    const got = this.jobs[this.iid];
+    const jobs = pipe && got?.id === pipe.id ? got.list : [];
+    const stages = [];
+    for (const j of jobs) {
+      let stage = stages.find((x) => x.name === j.stage);
+      if (!stage) { stage = { name: j.stage, jobs: [] }; stages.push(stage); }
+      stage.jobs.push(j);
+    }
+    return stages;
+  }
+
+  // The open stage's jobs matching the search, the failed first.
+  stageJobs() {
+    const stage = this.stages(this.details[this.iid]).find((x) => x.name === this.stageMenu);
+    if (!stage) return [];
+    const q = this.jobFind.value().trim().toLowerCase();
+    const list = q ? stage.jobs.filter((j) => j.name.toLowerCase().includes(q)) : stage.jobs;
+    return [...list.filter((j) => this.jobStatus(j) === "failed"), ...list.filter((j) => this.jobStatus(j) !== "failed")];
+  }
+
+  jobStatus(j) {
+    return j.status === "failed" && j.allow_failure ? "warning" : String(j.status ?? "created");
+  }
+
+  // A stage's status from its jobs, as GitLab shows it.
+  stageStatus(jobs) {
+    const order = ["running", "pending", "preparing", "waiting_for_resource", "failed", "warning", "success", "manual", "scheduled", "created", "canceled", "skipped"];
+    const all = jobs.map((j) => this.jobStatus(j));
+    if (all.includes("warning") && !all.includes("failed") && all.every((s) => ["success", "warning", "skipped", "manual"].includes(s))) return "warning";
+    return order.find((s) => s !== "warning" && all.includes(s)) ?? "created";
+  }
+
+  jobLook(t, st) {
+    const look = {
+      success: ["success", t.done], failed: ["failed", t.blocked], warning: ["warning", "#f2994a"], running: ["running", t.accent],
+      pending: ["pending", "#f2994a"], preparing: ["pending", "#f2994a"], waiting_for_resource: ["pending", "#f2994a"],
+      manual: ["manual", t.muted], scheduled: ["scheduled", t.muted], canceled: ["canceled", t.dim], skipped: ["skipped", t.dim], created: ["created", t.dim],
+    };
+    return look[st] ?? ["created", t.dim];
+  }
+
+
   sideLink(t, id, label, action, on = false) {
-    return div().id(id).flex_none().px(6).py(1).rounded(5).text_size(11).font_normal().cursor_pointer()
-      .text_color(on ? t.accent : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+    return div().id(id).flex_none().py(1).text_size(11).font_normal().cursor_pointer()
+      .text_color(on ? t.accent : t.muted).hover((s) => s.text_color(t.foreground))
       .on_mouse_down("left", stop).on_click((_e, cx) => action(cx)).child(label);
   }
 
@@ -3064,12 +3222,20 @@ export default class GitlabReview extends View {
   sidebarView(t, d) {
     const s = d.side, mr = d.mr, real = mr.state !== "local";
     const none = (text) => div().text_size(12).text_color(t.dim).child(text);
-    const status = real
+    // The pipeline's place while the merge request (and so its head pipeline) is still on its way.
+    const pipeSkeleton = v_flex().w_full().gap(6)
+      .child(h_flex().gap(6).items_center().child(this.skeleton(t, 16, 16, 8)).child(this.skeleton(t, 120)))
+      .child(h_flex().gap(6).items_center().children([0, 1, 2, 3, 4].map(() => this.skeleton(t, 18, 18, 9))));
+    const mrLoading = real && !mr.head_pipeline && this.loading.has(`mr:${mr.iid}`);
+    const status = !real && this.lookingUp
+      ? v_flex().w_full().gap(8).child(this.skeleton(t, 70, 20, 10)).child(pipeSkeleton)
+      : real
       ? v_flex().w_full().gap(8)
         .child(h_flex().gap(6).items_center().flex_wrap().child(this.statePill(t, mr))
           .when(mr.state === "opened" && (mr.has_conflicts || mr.detailed_merge_status === "conflict"), (el) => el.child(this.chip(t, "merge conflict", t.blocked)))
-          .when(Boolean(mr.detailed_merge_status) && mr.state === "opened" && !["conflict", "draft_status"].includes(mr.detailed_merge_status), (el) => el.child(this.chip(t, mr.detailed_merge_status.replace(/_/g, " "))))
-          .when(Boolean(mr.head_pipeline?.status), (el) => el.child(this.pipelineChip(t, mr))))
+          .when(Boolean(mr.detailed_merge_status) && mr.state === "opened" && !["conflict", "draft_status"].includes(mr.detailed_merge_status), (el) => el.child(this.chip(t, mr.detailed_merge_status.replace(/_/g, " ")))))
+        .when(Boolean(mr.head_pipeline?.status), (el) => el.child(this.pipelineView(t, d)))
+        .when(mrLoading, (el) => el.child(pipeSkeleton))
         .when(mr.state === "opened" && mr.diverged_commits_count > 0, (el) => el.child(h_flex().gap(6).items_center().flex_wrap()
           .child(this.chip(t, `${mr.diverged_commits_count} commit${mr.diverged_commits_count > 1 ? "s" : ""} behind ${mr.target_branch}`, t.blocked))
           .child(this.agentButton(t, "sa-rebase", this.rebasing ? "Asking…" : `Ask ${this.agentName()} to rebase`, (cx) => this.askRebase(cx), !this.rebasing))))
@@ -3081,11 +3247,18 @@ export default class GitlabReview extends View {
       .child(this.sideSection(t, "Status", null, status))
       .when(Boolean(mr.source_branch), (el) => el.child(this.branchSection(t, mr, d)))
       .when(Boolean(d.linear?.length), (el) => el.child(this.linearSection(t, d.linear)))
-      .child(h_flex().w_full().child(this.actionsButton(t, d)));
+      .child(h_flex().w_full().gap(6).child(this.actionsButton(t, d))
+        .when(real && this.descEdit?.iid !== mr.iid, (el) => el.child(this.button(t, "desc-edit", "Edit description  d", (cx) => this.editDescription(cx)))));
     if (!real) {
       return side.when(Boolean(d.stack), (el) => el.child(this.stackSection(t, d)));
     }
-    if (!s) return side.child(none("Loading reviewers…"));
+    if (!s) {
+      const loadingSection = (title, rows) => this.sideSection(t, title, null, v_flex().w_full().gap(8)
+        .children(rows.map((w) => h_flex().gap(8).items_center().child(this.skeleton(t, 20, 20, 10)).child(this.skeleton(t, w)))));
+      return side.child(loadingSection("Assignees", [110])).child(loadingSection("Reviewers", [130, 90]))
+        .child(this.sideSection(t, "Approvals", null, this.skeleton(t, 140)))
+        .child(this.sideSection(t, "Labels", null, h_flex().gap(5).children([60, 80, 50].map((w) => this.skeleton(t, w, 18, 9)))));
+    }
     const people = (list, right) => list.length ? v_flex().w_full().gap(1).children(list.map((u) => this.person(t, u, right?.(u)))) : none("None");
     const reviewState = (r) => {
       const [text, color] = REVIEW_STATE[r.state] ?? REVIEW_STATE.UNREVIEWED;
@@ -3223,9 +3396,7 @@ export default class GitlabReview extends View {
     const q = this.q();
     const text = q ? this.descBlocks(d).join("\n\n---\n\n") || "_No match in the description_" : d.mr.description?.trim() || "_No description_";
     return v_flex().id("glr-desc").flex_1().min_h(0).p(16).pb(120).gap(14).overflow_y_scrollbar()
-      .when(!q, (el) => el.child(h_flex().gap(8).items_center()
-        .child(div().flex_1().child(d.awards ? this.reactionsRow(t, `mr-${d.mr.iid}`, d.awards.mrId, d.awards.mr) : div()))
-        .child(this.button(t, "desc-edit", "Edit description  d", (cx) => this.editDescription(cx)))))
+      .when(!q && Boolean(d.awards), (el) => el.child(this.reactionsRow(t, `mr-${d.mr.iid}`, d.awards.mrId, d.awards.mr)))
       .children(this.markdownView(t, `desc-${d.mr.iid}-${q}`, text, d))
       .children(this.discussion(t, d));
   }
@@ -3561,7 +3732,13 @@ export default class GitlabReview extends View {
       .child(v_flex().flex_1().h_full().items_center().justify_center().text_color(t.dim).child(text));
     if (!this.allFiles(d).length) {
       const loading = this.commit ? this.loading.has(`commit:${this.commit}`) : this.loading.has(`diffs:${d.mr.iid}`);
-      return empty(loading ? "Loading…" : "No changes");
+      if (loading) {
+        return h_flex().flex_1().min_h(0).items_start()
+          .child(v_flex().w(FILES_W).flex_none().h_full().min_h(0).p(10).gap(10).border_r(1).border_color(t.border)
+            .children([150, 120, 170, 110, 140].map((w) => h_flex().gap(8).child(this.skeleton(t, 12, 12, 3)).child(this.skeleton(t, w)))))
+          .child(v_flex().flex_1().min_w(0).p(12).gap(7).children([300, 420, 360, 240, 400, 330, 280, 380].map((w) => this.skeleton(t, w, 9))));
+      }
+      return empty("No changes");
     }
     const shown = this.shownFiles(d);
     if (!shown.length) return empty("No match");
@@ -3631,6 +3808,17 @@ export default class GitlabReview extends View {
       .when(this.fileMenu, (el) => el.content(this.editorList(t, this.fileTarget())));
   }
 
+  // As on GitLab, a "Viewed" checkbox on the file's header (same as v: ticking it goes to the next file).
+  viewedBox(t, d, file) {
+    const on = this.isViewed(d, file);
+    return h_flex().id("viewed-box").flex_none().h(22).px(6).gap(5).items_center().rounded(5).text_size(11.5).cursor_pointer()
+      .text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click((_e, cx) => this.toggleViewed(d, file, cx, true))
+      .child(div().size(14).flex_none().rounded(3).border_1().border_color(on ? t.accent : t.dim).bg(on ? t.accent : t.popover)
+        .flex().items_center().justify_center().text_size(10).text_color("#ffffff").child(on ? "✓" : ""))
+      .child("Viewed").child(div().text_color(t.dim).child("v"));
+  }
+
   diffView(t, d, file, threads) {
     const mode = (key, label) => h_flex().id(`dm-${key}`).h(22).px(8).items_center().rounded(5).text_size(11.5).cursor_pointer()
       .bg((key === "split") === this.split ? t.selected : t.popover).text_color((key === "split") === this.split ? t.foreground : t.muted)
@@ -3647,6 +3835,7 @@ export default class GitlabReview extends View {
           .child("⧉ Copy").child(div().text_color(t.dim).child("y")))
         .when(!file.deleted_file, (el) => el.child(this.fileOpenButton(t))))
       .when(Boolean(this.commit), (el) => el.child(this.chip(t, `commit ${this.commit.slice(0, 8)} only`, t.accent)))
+      .child(this.viewedBox(t, d, file))
       .child(h_flex().flex_none().p(2).gap(2).rounded(7).border_1().border_color(t.border).child(mode("unified", "Unified")).child(mode("split", "Split  s")));
     if (file.too_large || file.collapsed || !file.rows.length) {
       return v_flex().flex_1().min_w(0).h_full().child(head)

@@ -58,7 +58,6 @@ export const intoBranch = (cwd, branch) =>
   get(cwd, `projects/:id/merge_requests?state=opened&target_branch=${encodeURIComponent(branch)}&per_page=100`);
 export const diffs = (cwd, iid) => all(cwd, `${mrPath(iid)}/diffs?per_page=100`);
 export const discussions = (cwd, iid) => all(cwd, `${mrPath(iid)}/discussions?per_page=100`);
-export const approvals = (cwd, iid) => get(cwd, `${mrPath(iid)}/approvals`);
 export const drafts = (cwd, iid) => all(cwd, `${mrPath(iid)}/draft_notes?per_page=100`);
 
 export const comment = (cwd, iid, body) => send(cwd, "POST", `${mrPath(iid)}/notes`, { body });
@@ -115,7 +114,7 @@ export async function sidebar(cwd, projectPath, iid) {
     reviewers { nodes { id username name mergeRequestInteraction { reviewState approved } } }
     participants { nodes { username name } }
     labels { nodes { title color textColor description } }
-    approvalsLeft approvalsRequired
+    approvalsLeft approvalsRequired approvedBy { nodes { username } } userPermissions { canApprove }
   } } }`, { p: projectPath, i: String(iid) });
   const m = d.project?.mergeRequest;
   if (!m) return null;
@@ -126,7 +125,35 @@ export async function sidebar(cwd, projectPath, iid) {
     labels: m.labels?.nodes ?? [],
     approvalsLeft: m.approvalsLeft ?? null,
     approvalsRequired: m.approvalsRequired ?? null,
+    approvedBy: (m.approvedBy?.nodes ?? []).map((u) => u.username),
+    canApprove: m.userPermissions?.canApprove ?? null,
   };
+}
+
+// The head pipeline with its jobs by stage, in one GraphQL call (the REST jobs list is paged and much slower).
+// Each job is shaped as the REST one (status, allow_failure, stage) with paths instead of URLs.
+export async function mrPipeline(cwd, projectPath, iid) {
+  const d = await graphql(cwd, `query($p: ID!, $i: String!) { project(fullPath: $p) { mergeRequest(iid: $i) { headPipeline {
+    id path stages { nodes { name jobs(first: 100) { nodes { id name status allowFailure webPath retried downstreamPipeline { path } } } } }
+  } } } }`, { p: projectPath, i: String(iid) });
+  const pipe = d.project?.mergeRequest?.headPipeline;
+  if (!pipe) return null;
+  const list = [];
+  for (const stage of pipe.stages?.nodes ?? []) {
+    for (const j of stage.jobs?.nodes ?? []) {
+      if (j.retried) continue;
+      list.push({
+        id: Number(String(j.id).split("/").pop()),
+        name: j.name,
+        stage: stage.name,
+        status: String(j.status ?? "created").toLowerCase(),
+        allow_failure: Boolean(j.allowFailure),
+        web_path: j.webPath ?? null,
+        downstream_path: j.downstreamPipeline?.path ?? null,
+      });
+    }
+  }
+  return { id: Number(String(pipe.id).split("/").pop()), path: pipe.path, list };
 }
 
 export async function rerequestReview(cwd, projectPath, iid, userId) {
@@ -157,19 +184,33 @@ export async function reviewSummary(cwd, projectPath, iids, username) {
 export const authored = (cwd, username) =>
   all(cwd, `projects/:id/merge_requests?state=opened&author_username=${encodeURIComponent(username)}&order_by=updated_at&per_page=100`);
 
+// With the head pipeline's stages; if GitLab refuses the bigger query, without them.
 export async function mrStatus(cwd, projectPath, iids) {
   if (!iids.length) return {};
   const list = iids.map((i) => `"${Number(i)}"`).join(",");
-  const d = await graphql(cwd, `query($p: ID!) { project(fullPath: $p) { mergeRequests(iids: [${list}], first: 100) { nodes {
-    iid headPipeline { status path } approved approvalsLeft approvedBy { nodes { username } } conflicts } } } }`, { p: projectPath });
+  const query = (pipeline) => `query($p: ID!) { project(fullPath: $p) { mergeRequests(iids: [${list}], first: 100) { nodes {
+    iid headPipeline { ${pipeline} } approved approvalsLeft approvedBy { nodes { username } } conflicts } } } }`;
+  let d;
+  try {
+    d = await graphql(cwd, query("status path stages { nodes { name detailedStatus { group } } }"), { p: projectPath });
+  } catch {
+    d = await graphql(cwd, query("status path"), { p: projectPath });
+  }
   return Object.fromEntries((d.project?.mergeRequests?.nodes ?? []).map((n) => [n.iid, {
     pipeline: n.headPipeline?.status?.toLowerCase() ?? null,
     pipelinePath: n.headPipeline?.path ?? null,
+    stages: (n.headPipeline?.stages?.nodes ?? []).map((st) => ({ name: st.name, status: stageGroup(st.detailedStatus?.group) })),
     approved: Boolean(n.approved),
     left: n.approvalsLeft ?? 0,
     by: (n.approvedBy?.nodes ?? []).map((u) => u.username),
     conflicts: Boolean(n.conflicts),
   }]));
+}
+
+// GitLab's status group (success-with-warnings, waiting-for-resource...) as the job statuses the icons use.
+function stageGroup(group) {
+  const g = String(group ?? "created").replace(/-/g, "_");
+  return g === "success_with_warnings" ? "warning" : g;
 }
 
 export const merged = (cwd, username) =>
