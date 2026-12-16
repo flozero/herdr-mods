@@ -9,7 +9,7 @@ argument-hint: "<Linear ID | request>"
 check ~/.sdlc-config.json to retrieve user informations for each apps
 Each step is a skill: Read its `../<name>/SKILL.md` (from this skill's base directory) and follow it. Go on by yourself; at ✋ stop until the User says yes.
 
-0. **The issue**. An id (`ABC-123`): `get_issue`. A request in words: `list_issues` (`query`, open and recently closed) for one about it. ✋ Show the matches; the user picks one, or none: create it with `sdlc-linear-issue-update` (**Issue**, without searching again: team, title and description from the request). Open the issue in Linear's desktop app (`sdlc-linear-issue-update`, **Open**).
+0. **The issue**. An id (`ABC-123`): `get_issue`. A request in words: `list_issues` (`query`, open and recently closed) for one about it. ✋ Show the matches; the user picks one, or none: create it with `sdlc-linear-issue-update` (**Issue**, without searching again: team, title and description from the request).
 1. `sdlc-linear-issue-update`: assign to the user, **In Development**.
 2. `sdlc-rebase`
 3. `sdlc-grill` ✋
