@@ -48,7 +48,7 @@ Each group installs alone (`./install-<group>.sh`) and has its README: what it d
 
 - [worktree-installation](mods/worktree-new/README.md): Herdr's worktree dialog, patched (by the [patcher](mods/patcher/README.md)): a first message to the agent of several lines, a sidebar of skills to start it with, a suggested branch, setup and teardown. `cmd-shift-n` / `cmd-shift-o` (Linux `ctrl-alt-n` / `ctrl-alt-o`), only in the `my-main` layout.
 - [linear-installation](mods/linear/README.md): Linear issues, and Work with the agent on one (it opens New worktree, filled in from the issue). `cmd-i` / `cmd-shift-i` (Linux `ctrl-shift-i` / `ctrl-alt-i`). Also copies `linear-me.mjs`, the CLI behind the merge request and pipeline watchers, to `~/.config/herdr-app/herdr-mods/`.
-- [gitlab-review-installation](mods/gitlab-review/README.md): review GitLab merge requests with `glab`. `cmd-shift-g` (Linux `ctrl-alt-g`).
+- [gitlab-review-installation](mods/gitlab-review/README.md): review GitLab merge requests with `glab`. `cmd-shift-g` (Linux `ctrl-alt-g`), and `cmd-g` (Linux `ctrl-shift-g`) for the branch's review in a pane on the right.
 - [sentry-installation](mods/sentry/README.md): Sentry issues through Sentry's MCP. `cmd-s` / `cmd-shift-s` (Linux `ctrl-shift-s` / `ctrl-alt-s`).
 - [http-installation](mods/http/README.md): an HTTP client in a pane, with variables and an MCP for the agent to write requests. `cmd-shift-h` (Linux `ctrl-alt-h`).
 - [excalidraw-installation](mods/excalidraw/README.md): an Excalidraw canvas an agent can draw on, and save as a PNG. `cmd-l` (Linux `ctrl-alt-e`).
