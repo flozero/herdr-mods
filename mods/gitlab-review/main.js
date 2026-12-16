@@ -2148,6 +2148,11 @@ export default class GitlabReview extends View {
     if (pane) {
       const known = this.briefedAgents.get(pane.terminal) ?? new Set();
       const message = known.has(mr.iid) ? text : first();
+      const agentIsBlocked = pane.status === "blocked";
+      if (message && agentIsBlocked) {
+        run("pane.focus", { pane: pane.pane });
+        throw new Error(`${this.agentName()} is waiting for your answer in its pane, answer it then send again`);
+      }
       if (message) {
         const r = await hc(["send", pane.terminal, message]);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "").trim() || "hc send failed");
