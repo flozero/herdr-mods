@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { props, closeOverlay, run, focused, panes, spaces, exec, notify } from "herdr";
 
-const REVIEW_TABS = ["Review · ", "MRs · "];
+const LIST_TAB = "MRs · ";
 
 async function repoRoot(cwd) {
   const r = await exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).catch(() => null);
@@ -15,13 +15,15 @@ export default class GitlabReviewCurrent extends View {
     const f = focused();
     const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
     const tab = spaces().flatMap((s) => s.tabs).find((x) => x.id === f?.tab);
-    const isReviewTab = REVIEW_TABS.some((name) => tab?.name?.startsWith(name));
+    const isListTab = Boolean(tab?.name?.startsWith(LIST_TAB));
     const open = f?.tab ? panes().find((p) => p.tab === f.tab && p.mod === "gitlab-review") : null;
     const cwd = pane?.cwd ?? panes().find((p) => p.tab === f?.tab && p.cwd)?.cwd ?? f?.cwd ?? null;
-    if (!f?.tab || isReviewTab || open || !cwd) {
+    if (!f?.tab || isListTab || open || !cwd) {
       cx.timer.after(0, () => {
         closeOverlay(self);
-        if (open && !isReviewTab) run("pane.close", { pane: open.pane });
+        if (!open || isListTab) return;
+        if (open.pane === f.pane) run("pane.close", { pane: open.pane });
+        else run("pane.focus", { pane: open.pane });
       });
       return;
     }

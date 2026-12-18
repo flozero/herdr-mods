@@ -20,7 +20,7 @@ Review GitLab merge requests in a Herdr window: a person picker at the top of th
 | macOS | Linux | |
 | --- | --- | --- |
 | `cmd-shift-g` | `cmd-shift-g`, or `ctrl-alt-g` | open the window, on the merge request of the focused folder |
-| `cmd-g` | `cmd-g`, or `ctrl-shift-g` | the branch's review in a pane on the right (its merge request, or the local review without one); again to close it |
+| `cmd-g` | `cmd-g`, or `ctrl-shift-g` | the branch's review in a pane on the right (its merge request, or the local review without one); when it is open, goes to it, then closes it |
 | `alt-enter` | `alt-enter` | ask the agent, in the window |
 | `cmd-r` | `cmd-r`, or `ctrl-r` | refresh, in the window |
 
